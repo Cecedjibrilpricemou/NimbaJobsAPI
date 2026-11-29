@@ -12,11 +12,13 @@ use Illuminate\Support\Facades\Hash;
 
 /**
  * Données de DÉMONSTRATION (développement uniquement) :
- *   - 1 entreprise validée   : demo.entreprise@devstage.gn
- *   - 1 étudiant             : demo.etudiant@devstage.gn
+ *   - 1 entreprise validée   : DEMO_ENTREPRISE_EMAIL (.env)
+ *   - 1 étudiant             : DEMO_ETUDIANT_EMAIL (.env)
  *   - 4 offres (dont 1 expirée et 1 qui commence plus tard)
  *
- * Mot de passe des deux comptes : variable DEMO_PASSWORD du fichier .env
+ * Mots de passe : DEMO_ENTREPRISE_PASSWORD / DEMO_ETUDIANT_PASSWORD (.env),
+ * à défaut DEMO_PASSWORD. Les adresses doivent être réelles : la connexion
+ * exige le code envoyé par email (double authentification).
  * Commande : php artisan db:seed --class=DemoSeeder   (relançable sans doublon)
  * NE PAS lancer en production.
  */
@@ -29,16 +31,19 @@ class DemoSeeder extends Seeder
             return;
         }
 
-        $motDePasse = env('DEMO_PASSWORD');
-        if (!$motDePasse || strlen($motDePasse) < 8) {
-            $this->command->error('Définissez DEMO_PASSWORD (8 caractères min.) dans .env');
+        $emailEntreprise = env('DEMO_ENTREPRISE_EMAIL', 'demo.entreprise@devstage.gn');
+        $emailEtudiant   = env('DEMO_ETUDIANT_EMAIL', 'demo.etudiant@devstage.gn');
+        $mdpEntreprise   = env('DEMO_ENTREPRISE_PASSWORD', env('DEMO_PASSWORD'));
+        $mdpEtudiant     = env('DEMO_ETUDIANT_PASSWORD', env('DEMO_PASSWORD'));
+        if (strlen((string) $mdpEntreprise) < 8 || strlen((string) $mdpEtudiant) < 8) {
+            $this->command->error('Définissez DEMO_ENTREPRISE_PASSWORD et DEMO_ETUDIANT_PASSWORD (8 caractères min.) dans .env');
             return;
         }
 
         // ----- Entreprise validée -----
         $userEntreprise = User::updateOrCreate(
-            ['email' => 'demo.entreprise@devstage.gn'],
-            ['password' => Hash::make($motDePasse), 'role' => 'entreprise']
+            ['email' => $emailEntreprise],
+            ['password' => Hash::make($mdpEntreprise), 'role' => 'entreprise']
         );
         $entreprise = Entreprise::updateOrCreate(['user_id' => $userEntreprise->id], [
             'nom_entreprise'   => 'Kaloum Digital',
@@ -51,8 +56,8 @@ class DemoSeeder extends Seeder
 
         // ----- Étudiant (profil complété) -----
         $userEtudiant = User::updateOrCreate(
-            ['email' => 'demo.etudiant@devstage.gn'],
-            ['password' => Hash::make($motDePasse), 'role' => 'etudiant']
+            ['email' => $emailEtudiant],
+            ['password' => Hash::make($mdpEtudiant), 'role' => 'etudiant']
         );
         Profile::updateOrCreate(['user_id' => $userEtudiant->id], [
             'nom' => 'Bah', 'prenom' => 'Mamadou', 'niveau_etude' => 'Licence 3',
@@ -103,6 +108,6 @@ class DemoSeeder extends Seeder
             $offre->dateverify(); // statut calculé depuis les dates
         }
 
-        $this->command->info('Démo prête : demo.entreprise@devstage.gn / demo.etudiant@devstage.gn (mot de passe : DEMO_PASSWORD dans .env)');
+        $this->command->info("Démo prête : {$emailEntreprise} / {$emailEtudiant} (mots de passe dans .env)");
     }
 }
