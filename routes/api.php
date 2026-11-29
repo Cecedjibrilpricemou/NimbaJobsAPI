@@ -1,0 +1,181 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Routes de l'API — Gestion de stage
+|--------------------------------------------------------------------------
+| Organisation (lot 1 — sécurité) :
+|   1. Routes PUBLIQUES        : inscription, connexion, offres visibles sur
+|                                l'accueil, formulaire de contact.
+|   2. Routes AUTHENTIFIÉES    : tout utilisateur connecté (JWT, guard "api").
+|   3. Routes ÉTUDIANT         : middleware "etudiant".
+|   4. Routes ENTREPRISE       : middleware "adminentreprise" (entreprise
+|                                validée par l'admin, ou admin).
+|   5. Routes ADMIN            : middleware "admin".
+|
+| IMPORTANT : les URLs sont volontairement IDENTIQUES à l'ancienne version
+| pour ne pas casser le front Angular. Seule la protection change.
+|
+| Après toute modification de ce fichier, lancer :
+|   php artisan route:clear   (ne jamais laisser un vieux cache de routes)
+*/
+
+use App\Http\Controllers\Api\MessageController;
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CandidatureController;
+use App\Http\Controllers\OffreController;
+use App\Http\Controllers\ParametreController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\showcnadidature;
+use App\Http\Controllers\UserController;
+use Illuminate\Support\Facades\Route;
+
+/* ======================================================================
+ | 1. ROUTES PUBLIQUES (aucun token requis)
+ * ====================================================================== */
+
+// Inscription : 10 / minute / IP (limiteur "inscription", voir AppServiceProvider)
+Route::middleware('throttle:inscription')->group(function () {
+    Route::post('register/etudiant', [AuthController::class, 'registerEtudiant'])->name('auth.register.etudiant');
+    Route::post('register/entreprise', [AuthController::class, 'registerEntreprise'])->name('auth.register.entreprise');
+});
+
+// Connexion : 5 essais / minute par email+IP (limiteur "login", voir AppServiceProvider)
+Route::post('login', [AuthController::class, 'login'])
+    ->middleware('throttle:login')
+    ->name('auth.login');
+
+// Offres affichées sur la page d'accueil (consultation libre)
+Route::get('offre', [OffreController::class, 'index'])->name('offres.index');
+Route::get('offresafficher', [OffreController::class, 'toutesLesOffresPaginees'])->name('offres.paginees');
+// Priorité 2 : pages publiques partageables (offre, entreprise)
+Route::get('public/offres/{id}', [OffreController::class, 'publique'])->whereNumber('id')->name('public.offres.show');
+Route::get('public/entreprises/{id}', [OffreController::class, 'entreprisePublique'])->whereNumber('id')->name('public.entreprises.show');
+
+// Formulaire de contact : 5 / minute / IP (limiteur "contact", voir AppServiceProvider)
+Route::post('envoyer-message', [MessageController::class, 'store'])
+    ->middleware('throttle:contact')
+    ->name('messages.store');
+
+// Paramètres du site (nom, contact, textes de l'accueil, FAQ, logo) — lecture publique
+Route::get('parametres', [ParametreController::class, 'index'])->name('parametres.index');
+Route::get('parametres/logo', [ParametreController::class, 'logo'])->name('parametres.logo');
+
+// Statistiques globales (simples compteurs, aucune donnée personnelle)
+Route::get('nombre-etudiants', [UserController::class, 'nombreEtudiants'])->name('stats.etudiants');
+Route::get('nombre-entreprises', [UserController::class, 'nombreEntreprises'])->name('stats.entreprises');
+
+
+/* ======================================================================
+ | 2. ROUTES AUTHENTIFIÉES (tout utilisateur connecté)
+ * ====================================================================== */
+Route::middleware('auth:api')->group(function () {
+
+    // Session JWT
+    Route::post('logout', [AuthController::class, 'logout'])->name('auth.logout');
+    Route::post('refresh', [AuthController::class, 'refresh'])->name('auth.refresh');
+    Route::get('me', [AuthController::class, 'me'])->name('auth.me');
+
+    // Changement de son propre mot de passe
+    Route::post('utilisateur/changer-mot-de-passe', [UserController::class, 'changerMotDePasse'])->name('user.password');
+
+    // Liste des candidatures : le contrôleur filtre selon le rôle
+    // (étudiant = les siennes, entreprise = celles de ses offres, admin = toutes)
+    Route::get('candidature', [CandidatureController::class, 'index'])->name('candidatures.index');
+
+    // Modification / suppression : le contrôleur vérifie que l'utilisateur
+    // est bien propriétaire (étudiant), concerné (entreprise) ou admin.
+    Route::put('candidature/{id}', [CandidatureController::class, 'update'])->whereNumber('id')->name('candidatures.update');
+    Route::delete('candidature/{id}', [CandidatureController::class, 'destroy'])->whereNumber('id')->name('candidatures.destroy');
+
+    // Détail d'une candidature : accessible à l'admin, à l'étudiant auteur
+    // et à l'entreprise propriétaire de l'offre (vérifié dans le contrôleur)
+    Route::get('show-candidature/{id}', [showcnadidature::class, 'show'])->whereNumber('id')->name('candidatures.show');
+
+    // Téléchargement du CV (PDF) : étudiant auteur, entreprise de l'offre, admin
+    Route::get('candidature/{id}/cv', [CandidatureController::class, 'telechargerCv'])->whereNumber('id')->name('candidatures.cv');
+
+
+    /* ------------------------------------------------------------------
+     | 3. ROUTES ÉTUDIANT
+     * ------------------------------------------------------------------ */
+    Route::middleware('etudiant')->group(function () {
+        Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
+        Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
+
+        // Profil étudiant (le profil appartient toujours à l'utilisateur connecté)
+        Route::get('profile', [ProfileController::class, 'index'])->name('profile.show');
+        Route::post('profile', [ProfileController::class, 'store'])->name('profile.store');
+        Route::put('profile', [ProfileController::class, 'update'])->name('profile.update');
+        Route::delete('profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+        // Priorité 2 : CV enregistré une fois, réutilisé à chaque candidature
+        Route::get('profile/cv', [ProfileController::class, 'telechargerCv'])->name('profile.cv.show');
+        Route::post('profile/cv', [ProfileController::class, 'envoyerCv'])->name('profile.cv.store');
+        Route::delete('profile/cv', [ProfileController::class, 'supprimerCv'])->name('profile.cv.destroy');
+    });
+
+
+    /* ------------------------------------------------------------------
+     | 4. ROUTES ENTREPRISE (entreprise validée) — l'admin y a aussi accès
+     * ------------------------------------------------------------------ */
+    Route::middleware('adminentreprise')->group(function () {
+        // Gestion des offres (le contrôleur vérifie la propriété de l'offre)
+        Route::post('offre', [OffreController::class, 'store'])->name('offres.store');
+        Route::get('offre/{id}', [OffreController::class, 'show'])->whereNumber('id')->name('offres.show');
+        Route::put('offre/{id}', [OffreController::class, 'update'])->whereNumber('id')->name('offres.update');
+        Route::delete('offre/{id}', [OffreController::class, 'destroy'])->whereNumber('id')->name('offres.destroy');
+        Route::get('afficher/offre/{id}', [OffreController::class, 'afficher'])->whereNumber('id')->name('offres.afficher');
+
+        // Traitement des candidatures reçues
+        Route::put('validercandidatures/{id}', [CandidatureController::class, 'accepterCandidature'])->whereNumber('id')->name('candidatures.accepter');
+        Route::put('refusercandidatures/{id}', [CandidatureController::class, 'refuserCandidature'])->whereNumber('id')->name('candidatures.refuser');
+        // Priorité 2 : suivi complet (vue, entretien, acceptée, refusée) avec message au candidat
+        Route::put('candidature/{id}/statut', [CandidatureController::class, 'changerStatut'])->whereNumber('id')->name('candidatures.statut');
+        Route::get('offrescandidature/{id}', [OffreController::class, 'candidatoffre'])->whereNumber('id')->name('offres.candidatures');
+    });
+
+    // Espace entreprise uniquement (données propres à l'entreprise connectée)
+    Route::middleware('entreprise')->group(function () {
+        Route::post('entreprise/parametre', [ProfileController::class, 'updateParametreEntreprise'])->name('entreprise.parametre.update');
+        Route::get('entreprise/parame', [ProfileController::class, 'getparametre'])->name('entreprise.parametre.show');
+
+        // Lot 4 : les offres de l'entreprise connectée (avec le nombre de candidatures).
+        // Avant, l'écran "Mes offres" affichait la liste publique de TOUTES les entreprises.
+        Route::get('entreprise/me/offres', [OffreController::class, 'mesOffres'])->name('entreprise.offres');
+
+        // Compteurs du tableau de bord entreprise
+        Route::get('entrepriseoffre', [AuthController::class, 'nombreOffresPubliees'])->name('entreprise.stats.offres_legacy');
+        Route::get('entreprise/me/offres/count', [OffreController::class, 'countMyOffres'])->name('entreprise.stats.offres');
+        Route::get('entreprise/me/candidatures/count', [OffreController::class, 'countMyCandidatures'])->name('entreprise.stats.candidatures');
+        Route::get('entreprise/me/candidatures/validees/count', [OffreController::class, 'countValidatedCandidatures'])->name('entreprise.stats.validees');
+        Route::get('entreprise/me/candidatures/refusees/count', [OffreController::class, 'countRefusedCandidatures'])->name('entreprise.stats.refusees');
+    });
+
+
+    /* ------------------------------------------------------------------
+     | 5. ROUTES ADMIN
+     | Ces routes exposaient avant des données personnelles (emails, etc.)
+     | sans authentification, ou laissaient n'importe quel utilisateur
+     | modifier/supprimer n'importe quel compte (faille IDOR).
+     * ------------------------------------------------------------------ */
+    Route::middleware('admin')->group(function () {
+        Route::get('listeuser', [AuthController::class, 'listeuser'])->name('admin.users');
+        Route::get('etudiantliste', [AuthController::class, 'listeEtudiant'])->name('admin.etudiants');
+        Route::get('entrepriseliste', [AuthController::class, 'listentreprise'])->name('admin.entreprises');
+
+        Route::get('users/{id}', [UserController::class, 'show'])->whereNumber('id')->name('admin.users.show');
+        Route::put('users/{id}', [UserController::class, 'update'])->whereNumber('id')->name('admin.users.update');
+        Route::delete('users/{id}', [UserController::class, 'destroy'])->whereNumber('id')->name('admin.users.destroy');
+
+        Route::put('validerentreprise/{id}', [UserController::class, 'validerentreprise'])->whereNumber('id')->name('admin.entreprises.valider');
+        Route::put('refuserentreprise/{id}', [UserController::class, 'refuserentreprise'])->whereNumber('id')->name('admin.entreprises.refuser');
+
+        Route::get('messages', [MessageController::class, 'index'])->name('admin.messages');
+
+        // Paramètres du site (Admin > Paramètres)
+        Route::put('parametres', [ParametreController::class, 'update'])->name('admin.parametres.update');
+        Route::post('parametres/logo', [ParametreController::class, 'envoyerLogo'])->name('admin.parametres.logo');
+        Route::delete('parametres/logo', [ParametreController::class, 'supprimerLogo'])->name('admin.parametres.logo.supprimer');
+    });
+});

@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Support\ParametresSite;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
+
+/**
+ * Paramètres du site (Admin > Paramètres).
+ *
+ *  GET    /parametres        public : textes du site (défauts + valeurs modifiées)
+ *  PUT    /parametres        admin  : mise à jour (partielle) validée
+ *  POST   /parametres/logo   admin  : envoi du logo (PNG, JPG, WebP — 1 Mo max)
+ *  DELETE /parametres/logo   admin  : retour à l'icône par défaut
+ *  GET    /parametres/logo   public : lecture du logo
+ */
+class ParametreController extends Controller
+{
+    /** Disque privé : le logo est servi par l'API (pas besoin de "storage:link"). */
+    private const DISQUE = 'local';
+    private const DOSSIER_LOGO = 'branding';
+
+    public function index()
+    {
+        return response()->json(ParametresSite::tous());
+    }
+
+    public function update(Request $request)
+    {
+        // Seules les clés connues sont prises en compte (les autres sont ignorées)
+        $donnees = $request->only(array_keys(ParametresSite::DEFAUTS));
+
+        $validator = Validator::make($donnees, ParametresSite::regles(), [
+            'logo_url.prohibited' => 'Le logo se modifie avec le bouton d’envoi de fichier.',
+            '*.url'               => 'Le lien doit commencer par https://',
+            'telephone.regex'     => 'Numéro invalide (chiffres, espaces, + et tirets).',
+            'whatsapp.regex'      => 'Numéro WhatsApp invalide.',
+        ], [
+            'nom_plateforme' => 'nom de la plateforme', 'description_courte' => 'description',
+            'titre_onglet' => "titre de l'onglet", 'email_contact' => 'email de contact',
+            'accueil_titre_1' => 'titre (ligne 1)', 'accueil_titre_2' => 'titre (ligne 2)',
+            'accueil_sous_titre' => 'sous-titre', 'etudiants_titre' => 'titre de la carte étudiants',
+            'entreprises_titre' => 'titre de la carte entreprises', 'cta_titre' => "titre de l'appel à l'action",
+            'etudiants_points.*' => 'point (étudiants)', 'entreprises_points.*' => 'point (entreprises)',
+            'faq.*.q' => 'question', 'faq.*.r' => 'réponse',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
+        ParametresSite::enregistrer($validator->validated());
+
+        return response()->json([
+            'message'    => 'Paramètres enregistrés.',
+            'parametres' => ParametresSite::tous(),
+        ]);
+    }
+
+    public function envoyerLogo(Request $request)
+    {
+        // SVG volontairement exclu : un SVG peut contenir du JavaScript (risque XSS)
+        $request->validate([
+            'logo' => 'required|file|mimes:png,jpg,jpeg,webp|max:1024',
+        ], [
+            'logo.mimes' => 'Le logo doit être une image PNG, JPG ou WebP.',
+            'logo.max'   => 'Le logo ne doit pas dépasser 1 Mo.',
+        ]);
+
+        $this->supprimerFichiersLogo();
+        $fichier = $request->file('logo');
+        $fichier->storeAs(self::DOSSIER_LOGO, 'logo.' . $fichier->extension(), self::DISQUE);
+
+        // "?v=" change à chaque envoi : le navigateur ne garde pas l'ancien logo en cache
+        ParametresSite::enregistrer(['logo_url' => '/parametres/logo?v=' . time()]);
+
+        return response()->json(['message' => 'Logo enregistré.', 'parametres' => ParametresSite::tous()]);
+    }
+
+    public function supprimerLogo()
+    {
+        $this->supprimerFichiersLogo();
+        ParametresSite::enregistrer(['logo_url' => null]);
+
+        return response()->json(['message' => 'Logo supprimé.', 'parametres' => ParametresSite::tous()]);
+    }
+
+    public function logo()
+    {
+        $chemin = collect(Storage::disk(self::DISQUE)->files(self::DOSSIER_LOGO))->first();
+
+        if (!$chemin) {
+            return response()->json(['message' => 'Aucun logo.'], 404);
+        }
+
+        return Storage::disk(self::DISQUE)->response($chemin, null, [
+            'Cache-Control'          => 'public, max-age=31536000, immutable', // l'URL change à chaque envoi
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    private function supprimerFichiersLogo(): void
+    {
+        Storage::disk(self::DISQUE)->delete(Storage::disk(self::DISQUE)->files(self::DOSSIER_LOGO));
+    }
+}

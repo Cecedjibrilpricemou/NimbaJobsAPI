@@ -1,0 +1,512 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Candidature;
+use App\Models\Entreprise;
+use App\Models\Offre;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+
+class OffreController extends Controller
+{
+    // Liste toutes les offres de l'entreprise connectée
+/*     public function index()
+    {
+        $user = Auth::user();
+
+        if ($user->role === 'entreprise') {
+            if (!$user->entreprise) {
+                return response()->json(['message' => "Entreprise non liée à ce compte."], 403);
+            }
+
+            $offres = Offre::where('entreprise_id', $user->entreprise->id)->get();
+            $offres->each->dateverify();
+            return response()->json($offres);
+        }
+
+        if ($user->role === 'etudiant' || $user->role === 'admin') {
+            $offres = Offre::all();
+            $offres->each->dateverify();
+            return response()->json($offres);
+        }
+
+        return response()->json(['message' => 'Accès non autorisé'], 403);
+    } */
+public function index()
+{
+    // Lot 2 : le statut est recalculé en mémoire (rafraichirStatut) et n'est
+    // plus ENREGISTRÉ à chaque lecture (avant : 1 UPDATE par offre affichée).
+    // On ne charge que les champs utiles de l'entreprise (pas user_id, statut...).
+    $offres = Offre::with('entreprise:id,nom_entreprise,secteur_activite,localisation,logo')
+        ->latest()
+        ->get();
+
+    $offres->each->rafraichirStatut();
+
+    $offres->transform(function ($offre) {
+        return [
+            ...$offre->toArray(),
+            'entreprise_nom' => $offre->entreprise->nom_entreprise ?? 'Entreprise inconnue'
+        ];
+    });
+
+    return response()->json($offres);
+}
+
+    // Crée une nouvelle offre
+/*     public function store(Request $request)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'admin' && ($user->role !== 'entreprise' || $user->entreprise->statut !== 'valider')) {
+            return response()->json(['message' => "Non autorisé. Vous n'avez pas la permission de créer une offre."], 403);
+        }
+
+        $entrepriseId = $user->role === 'admin' ? $request->entreprise_id : $user->entreprise->id;
+
+        if ($user->role === 'admin' && !Entreprise::find($entrepriseId)) {
+            return response()->json(['message' => "L'ID de l'entreprise est manquant ou non valide."], 422);
+        }
+
+        $validatedData = $request->validate([
+            'titre' => 'required|string|max:255',
+            'description' => 'required|string',
+            'duree' => 'required|string|max:10', 
+            'location' => 'required|string|max:255',
+            'salaire' => 'nullable|numeric|min:0|max:9999999999', // en GNF : 1 500 000 est courant (lot 4, avant max 999 999)
+        // Priorité 2 : type d'offre, domaine et niveau requis
+        'type' => 'sometimes|in:stage,emploi,alternance,freelance',
+        'domaine' => 'nullable|string|max:100',
+        'niveau_requis' => 'nullable|string|max:60',
+            'date_debut' => 'required|date'
+        ]);
+
+        // Vérifie si une offre identique existe
+        $exist = Offre::where('titre', $validatedData['titre'])
+                      ->where('entreprise_id', $entrepriseId)
+                      ->first();
+
+        if ($exist) {
+            return response()->json(['message' => 'Cette offre existe déjà.'], 409);
+        }
+
+        $offre = Offre::create([
+            'titre' => $validatedData['titre'],
+            'description' => $validatedData['description'],
+            'location' => $validatedData['location'],
+            'duree' => $validatedData['duree'],
+            'salaire' => $validatedData['salaire'],
+            'date_debut' => $validatedData['date_debut'],
+            'entreprise_id' => $entrepriseId,
+        ]);
+
+        $offre->dateverify(); // Met à jour le statut automatiquement
+
+        return response()->json(['message' => 'Enregistrement effectué avec succès.', 'offre' => $offre], 201);
+    } */
+   public function store(Request $request)
+{
+    $user = $request->user();
+
+    if ($user->role !== 'admin' && ($user->role !== 'entreprise' || $user->entreprise->statut !== 'valider')) {
+        return response()->json(['message' => "Non autorisé. Vous n'avez pas la permission de créer une offre."], 403);
+    }
+
+    $entrepriseId = $user->role === 'admin' ? $request->entreprise_id : $user->entreprise->id;
+
+    $entreprise = Entreprise::find($entrepriseId);
+    if ($user->role === 'admin' && !$entreprise) {
+        return response()->json(['message' => "L'ID de l'entreprise est manquant ou non valide."], 422);
+    }
+
+    $validatedData = $request->validate([
+        'titre' => 'required|string|max:255',
+        'description' => 'required|string',
+        'duree' => 'required|string|max:10',
+        'location' => 'required|string|max:255',
+        'salaire' => 'nullable|numeric|min:0|max:9999999999', // en GNF : 1 500 000 est courant (lot 4, avant max 999 999)
+        // Priorité 2 : type d'offre, domaine et niveau requis
+        'type' => 'sometimes|in:stage,emploi,alternance,freelance',
+        'domaine' => 'nullable|string|max:100',
+        'niveau_requis' => 'nullable|string|max:60',
+        'date_debut' => 'required|date',
+        'date_fin' => 'required|date|after_or_equal:date_debut'
+
+    ]);
+
+    $exist = Offre::where('titre', $validatedData['titre'])
+                  ->where('entreprise_id', $entrepriseId)
+                  ->first();
+
+    if ($exist) {
+        return response()->json(['message' => 'Cette offre existe déjà.'], 409);
+    }
+
+    $offre = Offre::create([
+        'titre' => $validatedData['titre'],
+        'description' => $validatedData['description'],
+        'location' => $validatedData['location'],
+        'duree' => $validatedData['duree'],
+        // "?? null" : le salaire est facultatif (nullable) ; sans ça, une offre
+        // créée sans salaire provoquait une erreur 500 "Undefined array key".
+        'salaire' => $validatedData['salaire'] ?? null,
+        'date_debut' => $validatedData['date_debut'],
+        'entreprise_id' => $entrepriseId,
+        'date_fin' => $validatedData['date_fin'],
+        'type' => $validatedData['type'] ?? 'stage',
+        'domaine' => $validatedData['domaine'] ?? null,
+        'niveau_requis' => $validatedData['niveau_requis'] ?? null,
+    ]);
+
+    $offre->dateverify(); // Met à jour le statut automatiquement
+
+    return response()->json([
+        'message' => 'Enregistrement effectué avec succès.',
+        'offre' => $offre,
+        'entreprise_nom' => $entreprise->nom_entreprise,
+        'is_admin' => $user->role === 'admin'
+    ], 201);
+}
+
+    /**
+     * Retourne l'offre si l'utilisateur connecté a le droit de la gérer :
+     * l'admin voit tout, une entreprise uniquement ses propres offres.
+     * Correction : avant, un admin (sans fiche entreprise) faisait planter
+     * ces routes avec une erreur "property on null".
+     */
+    private function offreGerable(string $id): ?Offre
+    {
+        $user = Auth::user();
+        $query = Offre::where('id', $id);
+
+        if ($user->role !== 'admin') {
+            $query->where('entreprise_id', $user->entreprise?->id);
+        }
+
+        return $query->first();
+    }
+
+    // Affiche une offre spécifique (utilisé par la page de modification)
+    public function show(string $id)
+    {
+        $offre = $this->offreGerable($id);
+
+        if (!$offre) {
+            return response()->json(['message' => "Impossible de voir une offre qui ne vous appartient pas."], 404);
+        }
+
+        return response()->json($offre->rafraichirStatut(), 200);
+    }
+
+    // Afficher une offre (page détail côté entreprise)
+    public function afficher(string $id)
+    {
+        $offre = $this->offreGerable($id);
+
+        if (!$offre) {
+            return response()->json([
+                'message' => "Cette offre n'existe pas ou ne vous appartient pas."
+            ], 404);
+        }
+
+        return response()->json([
+            'message' => "Offre récupérée avec succès.",
+            'offre' => $offre->rafraichirStatut()
+        ], 200);
+    }
+
+    // Supprime une offre
+    public function destroy(string $id)
+    {
+        $offre = Offre::find($id);
+        if (!$offre) {
+            return response()->json(['message' => "L'offre n'existe pas."], 404);
+        }
+
+        $user = Auth::user();
+
+        if ($user->role === 'admin' || ($user->role === 'entreprise' && $user->entreprise && (int) $offre->entreprise_id === (int) $user->entreprise->id)) {
+            // Lot 2 : supprimer les CV PDF des candidatures de cette offre
+            Candidature::supprimerFichiersCv($offre->candidatures);
+            $offre->delete();
+            return response()->json(['message' => "L'offre a été supprimée avec succès."], 200);
+        }
+
+        return response()->json(['message' => 'Accès non autorisé'], 403);
+    }
+
+    // Met à jour une offre
+    public function update(Request $request, $id)
+    {
+        $offre = Offre::find($id);
+        if (!$offre) {
+            return response()->json(['message' => "L'offre n'existe pas."], 404);
+        }
+
+        $user = Auth::user();
+
+        if ($user->role === 'admin' || ($user->role === 'entreprise' && $user->entreprise && (int) $offre->entreprise_id === (int) $user->entreprise->id)) {
+
+            $validatedData = $request->validate([
+                'titre' => 'required|string|max:255',
+                'description' => 'required|string',
+                'location' => 'required|string|max:255',
+                'duree' => 'required|string|max:10',
+                'salaire' => 'nullable|numeric|min:0|max:9999999999', // en GNF : 1 500 000 est courant (lot 4, avant max 999 999)
+        // Priorité 2 : type d'offre, domaine et niveau requis
+        'type' => 'sometimes|in:stage,emploi,alternance,freelance',
+        'domaine' => 'nullable|string|max:100',
+        'niveau_requis' => 'nullable|string|max:60',
+                'date_debut' => 'required|date',
+                'date_fin' => 'required|date|after_or_equal:date_debut',
+            ]);
+
+            $offre->update($validatedData);
+            // Lot 2 : statut recalculé APRÈS la modification (les dates ont pu changer)
+            $offre->dateverify();
+            return response()->json(['message' => 'Modification effectuée avec succès.', 'offre' => $offre], 200);
+        }
+
+        return response()->json(['message' => 'Accès non autorisé'], 403);
+    }
+
+    // Afficher candidatures par offre
+    public function candidatoffre($id)
+    {
+        $user = Auth::user();
+
+        if ($user->role !== 'entreprise' || !$user->entreprise) {
+            return response()->json(['message' => 'Accès refusé.'], 403);
+        }
+
+        $offre = Offre::where('id', $id)
+                      ->where('entreprise_id', $user->entreprise->id)
+                      ->first();
+
+        if (!$offre) {
+            return response()->json(['message' => 'Offre introuvable ou ne vous appartient pas.'], 404);
+        }
+
+        $candidatures = Candidature::with(['user:id,email', 'user.profile'])
+                                    ->where('offre_id', $offre->id)
+                                    ->latest()
+                                    ->get();
+
+        return response()->json([
+            'offre' => $offre->titre,
+            'candidatures' => $candidatures
+        ]);
+    }
+    
+public function toutesLesOffresPaginees(Request $request)
+{
+    $offres = Offre::with('entreprise:id,nom_entreprise')->latest()->paginate(4);
+    $offres->getCollection()->each->rafraichirStatut(); // statut à jour, sans écriture
+
+    return response()->json($offres);
+}
+/**
+ * Priorité 2 — page PUBLIQUE d'une offre (lien partageable sur WhatsApp,
+ * LinkedIn... et indexable). Seules les informations publiques de
+ * l'entreprise sont renvoyées.
+ */
+public function publique(string $id)
+{
+    $offre = Offre::with('entreprise:id,nom_entreprise,secteur_activite,localisation,description,logo,linkedin,facebook,instagram,statut')
+        ->find($id);
+
+    // Offre inexistante ou entreprise non validée : rien à montrer
+    if (!$offre || $offre->entreprise?->statut !== 'valider') {
+        return response()->json(['message' => "Cette offre n'existe pas ou n'est plus disponible."], 404);
+    }
+
+    $offre->rafraichirStatut();
+    $offre->entreprise->makeHidden('statut');
+
+    return response()->json($offre);
+}
+
+/**
+ * Priorité 2 — page PUBLIQUE d'une entreprise validée, avec ses offres
+ * (ouvertes d'abord). Renforce la confiance des candidats.
+ */
+public function entreprisePublique(string $id)
+{
+    $entreprise = Entreprise::where('id', $id)->where('statut', 'valider')
+        ->first(['id', 'nom_entreprise', 'secteur_activite', 'localisation', 'description', 'logo', 'linkedin', 'facebook', 'instagram', 'created_at']);
+
+    if (!$entreprise) {
+        return response()->json(['message' => "Cette entreprise n'existe pas."], 404);
+    }
+
+    $offres = $entreprise->offres()->latest()->get();
+    $offres->each->rafraichirStatut();
+
+    return response()->json([
+        'entreprise' => $entreprise,
+        'offres' => $offres->sortBy(fn ($o) => $o->statut === 'expire' ? 1 : 0)->values(),
+    ]);
+}
+
+/**
+ * Lot 4 — Offres de l'entreprise connectée, les plus récentes d'abord,
+ * avec le nombre de candidatures reçues par offre (et par statut).
+ */
+public function mesOffres()
+{
+    $entreprise = Auth::user()->entreprise;
+
+    if (!$entreprise) {
+        return response()->json(['message' => 'Aucune entreprise liée à ce compte.'], 403);
+    }
+
+    $offres = $entreprise->offres()
+        ->withCount([
+            'candidatures',
+            'candidatures as candidatures_en_attente_count' => fn ($q) => $q->where('status', Candidature::STATUS_EN_ATTENTE),
+        ])
+        ->latest()
+        ->get();
+
+    $offres->each->rafraichirStatut(); // statut à jour, sans écriture en base
+
+    return response()->json($offres);
+}
+
+// les offre par entreprises 
+public function countMyOffres()
+{
+    $user = Auth::user();
+
+    // 🔒 Vérifie que l'utilisateur est bien une entreprise
+    if ($user->role !== 'entreprise') {
+        return response()->json([
+            'message' => 'Seules les entreprises peuvent accéder à cette ressource.'
+        ], 403);
+    }
+
+    // 🔍 Récupère l'entreprise liée à l'utilisateur connecté
+    $entreprise = Entreprise::where('user_id', $user->id)->first();
+
+    if (!$entreprise) {
+        return response()->json([
+            'message' => 'Entreprise introuvable pour cet utilisateur.'
+        ], 404);
+    }
+
+    // 📊 Compte les offres liées à cette entreprise
+    $nombreOffres = $entreprise->offres()->count();
+
+    return response()->json([
+        'entreprise_id' => $entreprise->id,
+        'nom_entreprise' => $entreprise->nom_entreprise,
+        'nombre_offres' => $nombreOffres
+    ], 200);
+}
+// nombre candidature
+public function countMyCandidatures()
+{
+    $user = Auth::user();
+
+    //  Vérifie que l'utilisateur est une entreprise
+    if ($user->role !== 'entreprise') {
+        return response()->json([
+            'message' => 'Seules les entreprises peuvent accéder à cette ressource.'
+        ], 403);
+    }
+
+    // Récupère l'entreprise liée à l'utilisateur
+    $entreprise = Entreprise::where('user_id', $user->id)->first();
+
+    if (!$entreprise) {
+        return response()->json([
+            'message' => 'Entreprise introuvable.'
+        ], 404);
+    }
+
+    //  Récupère tous les IDs d'offres de cette entreprise
+    $offreIds = $entreprise->offres()->pluck('id');
+
+    //  Compte toutes les candidatures liées à ces offres
+    $nombreCandidatures = Candidature::whereIn('offre_id', $offreIds)->count();
+
+    return response()->json([
+        'entreprise_id' => $entreprise->id,
+        'nom_entreprise' => $entreprise->nom_entreprise,
+        'nombre_candidatures' => $nombreCandidatures
+    ], 200);
+}
+// nombre de candidature valider
+public function countValidatedCandidatures()
+{
+    $user = Auth::user();
+
+    // 🔒 Vérifie que l'utilisateur est une entreprise
+    if ($user->role !== 'entreprise') {
+        return response()->json([
+            'message' => 'Seules les entreprises peuvent accéder à cette ressource.'
+        ], 403);
+    }
+
+    // 🔍 Récupère l'entreprise liée à l'utilisateur
+    $entreprise = Entreprise::where('user_id', $user->id)->first();
+
+    if (!$entreprise) {
+        return response()->json([
+            'message' => 'Entreprise introuvable.'
+        ], 404);
+    }
+
+    // 📊 Récupère les IDs des offres de l'entreprise
+    $offreIds = $entreprise->offres()->pluck('id');
+
+    // 📥 Compte les candidatures validées
+    $nombreValidees = Candidature::whereIn('offre_id', $offreIds)
+        ->where('status', Candidature::STATUS_ACCEPTEE) // corrigé : était 'aceptee' (faute) -> toujours 0
+        ->count();
+
+    return response()->json([
+        'entreprise_id' => $entreprise->id,
+        'nom_entreprise' => $entreprise->nom_entreprise,
+        'candidatures_validees' => $nombreValidees
+    ], 200);
+}
+public function countRefusedCandidatures()
+{
+    $user = Auth::user();
+
+    // 🔒 Vérifie que l'utilisateur est une entreprise
+    if ($user->role !== 'entreprise') {
+        return response()->json([
+            'message' => 'Seules les entreprises peuvent accéder à cette ressource.'
+        ], 403);
+    }
+
+    // 🔍 Récupère l'entreprise liée à l'utilisateur
+    $entreprise = Entreprise::where('user_id', $user->id)->first();
+
+    if (!$entreprise) {
+        return response()->json([
+            'message' => 'Entreprise introuvable.'
+        ], 404);
+    }
+
+    // 📊 Récupère les IDs des offres de l'entreprise
+    $offreIds = $entreprise->offres()->pluck('id');
+
+    // 📥 Compte les candidatures refusées
+    $nombreRefusees = Candidature::whereIn('offre_id', $offreIds)
+        ->where('status', Candidature::STATUS_REFUSEE)
+        ->count();
+
+    return response()->json([
+        'entreprise_id' => $entreprise->id,
+        'nom_entreprise' => $entreprise->nom_entreprise,
+        'candidatures_refusees' => $nombreRefusees
+    ], 200);
+}
+}
+
+

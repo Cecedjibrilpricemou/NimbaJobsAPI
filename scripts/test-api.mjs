@@ -1,0 +1,286 @@
+/**
+ * Test de bout en bout de l'API Gestion de stage (sécurité lot 1 + logique lot 2).
+ *
+ * Prérequis : base Docker démarrée + API lancée (serve.bat).
+ * Lancement : node scripts/test-api.mjs   (depuis gestion-stage-api)
+ *
+ * Le script crée des comptes de test uniques (horodatés), joue le parcours
+ * étudiant -> entreprise -> admin, et vérifie les codes HTTP attendus.
+ * Les identifiants admin sont lus dans .env (jamais affichés).
+ */
+import { readFileSync } from 'node:fs';
+
+const API = process.env.API_URL ?? 'http://127.0.0.1:8000/api';
+
+// --- Lecture de ADMIN_EMAIL / ADMIN_PASSWORD depuis .env -------------------
+const env = Object.fromEntries(
+  readFileSync(new URL('../.env', import.meta.url), 'utf8')
+    .split(/\r?\n/)
+    .filter((l) => /^[A-Z_]+=/.test(l))
+    .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)])
+);
+
+let ok = 0, ko = 0;
+
+/** Appelle l'API et renvoie { status, body }. */
+async function call(method, path, { token, body } = {}) {
+  const res = await fetch(API + path, {
+    method,
+    headers: {
+      Accept: 'application/json',            // force les réponses JSON (pas de redirection)
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let json; try { json = JSON.parse(text); } catch { json = text; }
+  return { status: res.status, body: json };
+}
+
+/** Envoi multipart/form-data (upload de fichier). */
+async function callForm(path, token, champs) {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(champs)) {
+    if (v?.blob) fd.append(k, v.blob, v.nom); // fichier
+    else fd.append(k, String(v));             // champ texte
+  }
+  const res = await fetch(API + path, {
+    method: 'POST',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    body: fd,
+  });
+  const text = await res.text();
+  let json; try { json = JSON.parse(text); } catch { json = text; }
+  return { status: res.status, body: json };
+}
+
+/** Petit PDF minimal valide (pour tester l'upload). */
+const pdf = () => ({
+  blob: new Blob(['%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF'], { type: 'application/pdf' }),
+  nom: 'mon-cv.pdf',
+});
+
+/** Vérifie le code HTTP et affiche le résultat. */
+function check(label, res, attendu) {
+  const bon = Array.isArray(attendu) ? attendu.includes(res.status) : res.status === attendu;
+  bon ? ok++ : ko++;
+  const detail = bon ? '' : `  -> reçu ${res.status} : ${JSON.stringify(res.body).slice(0, 200)}`;
+  console.log(`${bon ? '✅' : '❌'} [${res.status}] ${label}${detail}`);
+  return res;
+}
+
+const t = Date.now();
+const etu = { email: `etudiant.${t}@test.gn`, password: 'MotDePasse123' };
+const ent = {
+  email: `entreprise.${t}@test.gn`, password: 'MotDePasse123',
+  nom_entreprise: `Entreprise Test ${t}`, contact: `+224 6${String(t).slice(-8)}`,
+  secteur_activite: 'Informatique',
+};
+
+console.log(`\nAPI testée : ${API}\n--- Routes publiques`);
+check('Liste des offres (publique)', await call('GET', '/offre'), 200);
+check('Compteur étudiants (public)', await call('GET', '/nombre-etudiants'), 200);
+check('Liste étudiants SANS token -> refusé', await call('GET', '/etudiantliste'), 401);
+check('Supprimer un user SANS token -> refusé', await call('DELETE', '/users/1'), 401);
+
+console.log('--- Étudiant');
+check('Inscription étudiant', await call('POST', '/register/etudiant', { body: etu }), 201);
+const logEtu = check('Connexion étudiant', await call('POST', '/login', { body: etu }), 200);
+const tEtu = logEtu.body.access_token;
+check('Étudiant -> liste des étudiants (admin) refusé', await call('GET', '/etudiantliste', { token: tEtu }), 403);
+check('Étudiant -> lire users/1 (IDOR) refusé', await call('GET', '/users/1', { token: tEtu }), 403);
+check('Étudiant -> créer une offre refusé', await call('POST', '/offre', { token: tEtu, body: {} }), 403);
+
+console.log('--- Entreprise (avant validation)');
+const regEnt = check('Inscription entreprise', await call('POST', '/register/entreprise', { body: ent }), 201);
+if (regEnt.body?.access_token) { ko++; console.log('❌ Un token a été délivré à une entreprise non validée'); }
+else { ok++; console.log('✅ Aucun token délivré avant validation'); }
+check('Connexion entreprise non validée -> bloquée', await call('POST', '/login', { body: ent }), 403);
+
+console.log('--- Admin');
+const logAdm = check('Connexion admin', await call('POST', '/login', {
+  body: { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD },
+}), 200);
+const tAdm = logAdm.body.access_token;
+const liste = check('Admin -> liste des entreprises', await call('GET', '/entrepriseliste', { token: tAdm }), 200);
+const userEnt = liste.body.liste_des_entreprises?.find((u) => u.email === ent.email);
+check('Admin -> valider l\'entreprise', await call('PUT', `/validerentreprise/${userEnt?.id}`, { token: tAdm }), 200);
+check('Admin -> fiche utilisateur', await call('GET', `/users/${userEnt?.id}`, { token: tAdm }), 200);
+
+console.log('--- Entreprise validée');
+const logEnt = check('Connexion entreprise validée', await call('POST', '/login', { body: ent }), 200);
+const tEnt = logEnt.body.access_token;
+const today = new Date().toISOString().slice(0, 10);
+const offre = check('Créer une offre', await call('POST', '/offre', { token: tEnt, body: {
+  titre: `Stage développeur ${t}`, description: 'Stage de test', duree: '3 mois',
+  location: 'Conakry', date_debut: today, date_fin: today,
+} }), 201);
+const offreId = offre.body.offre?.id;
+check('Voir sa propre offre', await call('GET', `/offre/${offreId}`, { token: tEnt }), 200);
+check('Entreprise -> messages admin refusé', await call('GET', '/messages', { token: tEnt }), 403);
+
+console.log('--- Candidature (lot 2 : CV en PDF)');
+const lettre = 'Madame, Monsieur, je souhaite vivement rejoindre votre équipe pour ce stage.';
+check('Étudiant postule avec un fichier .txt -> refusé', await callForm('/postuler', tEtu, {
+  offre_id: String(offreId), lettre_motivation: lettre,
+  cv: { blob: new Blob(['texte'], { type: 'text/plain' }), nom: 'cv.txt' },
+}), 422);
+check('Étudiant postule avec un CV en texte (JSON) -> refusé (lot 3)', await call('POST', '/postuler', { token: tEtu, body: {
+  offre_id: offreId, lettre_motivation: lettre, cv: 'mon-cv.pdf',
+} }), 422);
+const cand = check('Étudiant postule avec un CV PDF', await callForm('/postuler', tEtu, {
+  offre_id: String(offreId), lettre_motivation: lettre, cv: pdf(),
+}), 201);
+const candId = cand.body.candidature?.id;
+if (cand.body.candidature?.cv_est_fichier === true && cand.body.candidature?.status === 'en_attente') {
+  ok++; console.log('✅ CV stocké comme fichier, statut "en_attente"');
+} else { ko++; console.log('❌ CV/statut inattendu :', JSON.stringify(cand.body.candidature)); }
+check('Étudiant -> postuler 2 fois refusé', await callForm('/postuler', tEtu, {
+  offre_id: String(offreId), lettre_motivation: lettre, cv: pdf(),
+}), 409);
+check('Étudiant -> voir SA candidature', await call('GET', `/show-candidature/${candId}`, { token: tEtu }), 200);
+check('Étudiant -> mes candidatures', await call('GET', '/mes-candidatures', { token: tEtu }), 200);
+check('Étudiant -> modifier sa lettre (en attente)', await call('PUT', `/candidature/${candId}`, { token: tEtu, body: {
+  lettre_motivation: lettre + ' (version corrigée)',
+} }), 200);
+check('Étudiant -> accepter sa candidature refusé', await call('PUT', `/validercandidatures/${candId}`, { token: tEtu }), 403);
+check('Entreprise -> candidatures reçues', await call('GET', '/candidature', { token: tEnt }), 200);
+const dl = await fetch(`${API}/candidature/${candId}/cv`, { headers: { Authorization: `Bearer ${tEnt}` } });
+check('Entreprise -> télécharger le CV PDF', { status: dl.status, body: dl.headers.get('content-type') }, 200);
+check('Entreprise -> accepter la candidature', await call('PUT', `/validercandidatures/${candId}`, { token: tEnt }), 200);
+const nbVal = check('Compteur "validées" de l\'entreprise', await call('GET', '/entreprise/me/candidatures/validees/count', { token: tEnt }), 200);
+if (nbVal.body.candidatures_validees === 1) { ok++; console.log('✅ Compteur validées = 1 (était toujours 0 avant)'); }
+else { ko++; console.log('❌ Compteur validées =', nbVal.body.candidatures_validees); }
+check('Compteur offres (/entrepriseoffre, plantait avant)', await call('GET', '/entrepriseoffre', { token: tEnt }), 200);
+check('Étudiant -> modifier une candidature déjà acceptée refusé', await call('PUT', `/candidature/${candId}`, { token: tEtu, body: {
+  lettre_motivation: lettre,
+} }), 422);
+check('Admin -> voir la candidature', await call('GET', `/show-candidature/${candId}`, { token: tAdm }), 200);
+
+console.log('--- Offre expirée (lot 2 : statut calculé avec date_fin)');
+const offreExp = check('Créer une offre déjà terminée', await call('POST', '/offre', { token: tEnt, body: {
+  titre: `Stage expiré ${t}`, description: 'Ancienne offre', duree: '1 mois',
+  location: 'Kindia', date_debut: '2025-01-01', date_fin: '2025-02-01',
+} }), 201);
+if (offreExp.body.offre?.statut === 'expire') { ok++; console.log('✅ Statut "expire" calculé depuis date_fin'); }
+else { ko++; console.log('❌ Statut =', offreExp.body.offre?.statut); }
+check('Postuler à une offre expirée -> refusé', await callForm('/postuler', tEtu, {
+  offre_id: String(offreExp.body.offre?.id), lettre_motivation: lettre, cv: pdf(),
+}), 422);
+
+console.log('--- Lot 4 : espace entreprise / admin');
+const mes = check('Entreprise -> ses offres (/entreprise/me/offres)', await call('GET', '/entreprise/me/offres', { token: tEnt }), 200);
+if (Array.isArray(mes.body) && mes.body.length === 2 && mes.body.every((o) => 'candidatures_count' in o)) {
+  ok++; console.log('✅ Uniquement ses 2 offres, avec le nombre de candidatures');
+} else { ko++; console.log('❌ Offres renvoyées :', JSON.stringify(mes.body).slice(0, 200)); }
+check('Étudiant -> /entreprise/me/offres refusé', await call('GET', '/entreprise/me/offres', { token: tEtu }), 403);
+check('Entreprise -> modifier ses paramètres', await call('POST', '/entreprise/parametre', { token: tEnt, body: {
+  nom_entreprise: ent.nom_entreprise + ' SARL', localisation: 'Kaloum', linkedin: 'https://linkedin.com/company/test',
+} }), 200);
+check('Entreprise -> lien LinkedIn invalide refusé', await call('POST', '/entreprise/parametre', { token: tEnt, body: {
+  linkedin: 'pas-un-lien',
+} }), 422);
+const param = check('Entreprise -> lire ses paramètres (avec email)', await call('GET', '/entreprise/parame', { token: tEnt }), 200);
+if (param.body.email === ent.email && param.body.nom_entreprise.endsWith('SARL')) { ok++; console.log('✅ Paramètres enregistrés + email joint'); }
+else { ko++; console.log('❌ Paramètres :', JSON.stringify(param.body).slice(0, 200)); }
+const listeEnt = check('Admin -> liste entreprises avec statut', await call('GET', '/entrepriseliste', { token: tAdm }), 200);
+const fiche = listeEnt.body.liste_des_entreprises?.find((u) => u.email === ent.email);
+if (fiche?.entreprise?.statut === 'valider') { ok++; console.log('✅ Le statut de validation est renvoyé'); }
+else { ko++; console.log('❌ Statut manquant :', JSON.stringify(fiche)); }
+
+console.log('--- Profil (lot 2 : téléphone au format +224)');
+check('Compléter le profil créé vide à l\'inscription', await call('POST', '/profile', { token: tEtu, body: {
+  nom: 'Camara', prenom: 'Aïssata', niveau_etude: 'Licence 3', filiere: 'Génie informatique',
+  etablissement: 'IST Mamou', sexe: 'F', age: 22, telephone: '+224 620 00 00 00',
+} }), 201);
+const prof = check('Lire le profil', await call('GET', '/profile', { token: tEtu }), 200);
+if (prof.body.telephone === '+224 620 00 00 00') { ok++; console.log('✅ Téléphone conservé avec le +224'); }
+else { ko++; console.log('❌ Téléphone =', prof.body.telephone); }
+
+console.log('--- Paramètres du site (nom, contact, logo)');
+const params0 = check('Lecture publique des paramètres', await call('GET', '/parametres'), 200);
+const origine = { nom_plateforme: params0.body.nom_plateforme, telephone: params0.body.telephone };
+check('Étudiant -> modifier les paramètres refusé', await call('PUT', '/parametres', { token: tEtu, body: { nom_plateforme: 'Pirate' } }), 403);
+check('Admin -> email de contact invalide refusé', await call('PUT', '/parametres', { token: tAdm, body: { email_contact: 'pas-un-email' } }), 422);
+check('Admin -> lien Facebook en http refusé', await call('PUT', '/parametres', { token: tAdm, body: { facebook: 'http://facebook.com/x' } }), 422);
+check('Admin -> modifier nom + téléphone', await call('PUT', '/parametres', { token: tAdm, body: { nom_plateforme: 'StageGN Test', telephone: '+224 600 00 00 00' } }), 200);
+const params1 = await call('GET', '/parametres');
+if (params1.body.nom_plateforme === 'StageGN Test' && params1.body.telephone === '+224 600 00 00 00') { ok++; console.log('✅ Nouvelles valeurs visibles publiquement (cache vidé)'); }
+else { ko++; console.log('❌ Valeurs lues :', params1.body.nom_plateforme, params1.body.telephone); }
+// PNG 1x1 valide
+const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
+check('Admin -> envoyer un logo PNG', await callForm('/parametres/logo', tAdm, { logo: { blob: new Blob([png], { type: 'image/png' }), nom: 'logo.png' } }), 200);
+check('Admin -> logo SVG refusé (sécurité)', await callForm('/parametres/logo', tAdm, { logo: { blob: new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], { type: 'image/svg+xml' }), nom: 'logo.svg' } }), 422);
+const logo = await fetch(API + '/parametres/logo');
+check('Lecture publique du logo', { status: logo.status, body: logo.headers.get('content-type') }, 200);
+check('Admin -> supprimer le logo', await call('DELETE', '/parametres/logo', { token: tAdm }), 200);
+check('Restauration des paramètres d\'origine', await call('PUT', '/parametres', { token: tAdm, body: origine }), 200);
+
+console.log('--- Priorité 2 : types d\'offre, pages publiques, suivi, CV de profil');
+check('Type d\'offre inconnu refusé', await call('POST', '/offre', { token: tEnt, body: {
+  titre: 'X', description: 'X', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: today, type: 'benevolat',
+} }), 422);
+const fin = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+const offreAlt = check('Créer une offre d\'alternance', await call('POST', '/offre', { token: tEnt, body: {
+  titre: `Alternance comptable ${t}`, description: 'Alternance de test', duree: '12 mois', location: 'Conakry',
+  date_debut: today, date_fin: fin, type: 'alternance', domaine: 'Finance', niveau_requis: 'Bac+2',
+} }), 201);
+const altId = offreAlt.body.offre?.id;
+if (offreAlt.body.offre?.type === 'alternance' && offreAlt.body.offre?.domaine === 'Finance') { ok++; console.log('✅ Type, domaine enregistrés'); }
+else { ko++; console.log('❌ Offre :', JSON.stringify(offreAlt.body.offre).slice(0, 200)); }
+const pub = check('Page publique de l\'offre (sans compte)', await call('GET', `/public/offres/${altId}`), 200);
+check('Page publique d\'une offre inexistante -> 404', await call('GET', '/public/offres/99999999'), 404);
+check('Page publique de l\'entreprise', await call('GET', `/public/entreprises/${pub.body.entreprise_id ?? pub.body.entreprise?.id}`), 200);
+
+check('Profil : CV .txt refusé', await callForm('/profile/cv', tEtu, { cv: { blob: new Blob(['x'], { type: 'text/plain' }), nom: 'cv.txt' } }), 422);
+const cvp = check('Profil : enregistrer son CV une fois', await callForm('/profile/cv', tEtu, { cv: pdf() }), 200);
+if (cvp.body.profile?.a_un_cv === true && !('cv' in cvp.body.profile)) { ok++; console.log('✅ a_un_cv = true, chemin du fichier non exposé'); }
+else { ko++; console.log('❌ Profil :', JSON.stringify(cvp.body.profile).slice(0, 200)); }
+const cand2 = check('Postuler SANS fichier : CV du profil réutilisé', await call('POST', '/postuler', { token: tEtu, body: {
+  offre_id: altId, lettre_motivation: lettre,
+} }), 201);
+const c2 = cand2.body.candidature?.id;
+const dl2 = await fetch(`${API}/candidature/${c2}/cv`, { headers: { Authorization: `Bearer ${tEnt}` } });
+check('Entreprise -> CV copié téléchargeable', { status: dl2.status, body: dl2.headers.get('content-type') }, 200);
+const vue = await call('GET', '/mes-candidatures', { token: tEtu });
+const vueC2 = JSON.stringify(vue.body).includes('"status":"vue"');
+vueC2 ? ok++ : ko++; console.log(`${vueC2 ? '✅' : '❌'} Ouvrir le CV marque la candidature "vue"`);
+check('Entretien sans date ni lieu refusé', await call('PUT', `/candidature/${c2}/statut`, { token: tEnt, body: { status: 'entretien' } }), 422);
+check('Entretien dans le passé refusé', await call('PUT', `/candidature/${c2}/statut`, { token: tEnt, body: {
+  status: 'entretien', date_entretien: '2025-01-01 10:00', lieu_entretien: 'Kaloum',
+} }), 422);
+check('Retour à "reçue" impossible', await call('PUT', `/candidature/${c2}/statut`, { token: tEnt, body: { status: 'en_attente' } }), 422);
+check('Étudiant -> changer le statut refusé', await call('PUT', `/candidature/${c2}/statut`, { token: tEtu, body: { status: 'acceptee' } }), 403);
+check('Programmer un entretien (date future + lieu + message)', await call('PUT', `/candidature/${c2}/statut`, { token: tEnt, body: {
+  status: 'entretien', date_entretien: `${fin} 10:00`, lieu_entretien: 'Siège, Kaloum', message: 'Venez avec une pièce d\'identité.',
+} }), 200);
+check('Étudiant -> retirer une candidature en entretien refusé', await call('DELETE', `/candidature/${c2}`, { token: tEtu }), 422);
+check('Refuser avec un motif', await call('PUT', `/candidature/${c2}/statut`, { token: tEnt, body: {
+  status: 'refusee', message: 'Profil intéressant, mais poste pourvu.',
+} }), 200);
+const suivi = await call('GET', '/mes-candidatures', { token: tEtu });
+const vuMsg = JSON.stringify(suivi.body).includes('poste pourvu');
+vuMsg ? ok++ : ko++; console.log(`${vuMsg ? '✅' : '❌'} Le candidat voit le message de l'entreprise`);
+
+check('Profil professionnel : sans parcours scolaire, avec compétences', await call('PUT', '/profile', { token: tEtu, body: {
+  type_profil: 'professionnel', ville: 'Conakry', competences: [' Excel ', 'Comptabilité', 'Excel', ''], disponibilite: 'Immédiate',
+} }), 200);
+const prof2 = await call('GET', '/profile', { token: tEtu });
+const compOk = JSON.stringify(prof2.body.competences) === '["Excel","Comptabilité"]';
+compOk ? ok++ : ko++; console.log(`${compOk ? '✅' : '❌'} Compétences nettoyées : ${JSON.stringify(prof2.body.competences)}`);
+check('Profil : retirer son CV', await call('DELETE', '/profile/cv', { token: tEtu }), 200);
+const offre3 = await call('POST', '/offre', { token: tEnt, body: {
+  titre: `Emploi ${t}`, description: 'Test', duree: 'CDI', location: 'Conakry', date_debut: today, date_fin: fin, type: 'emploi',
+} });
+check('Postuler sans fichier ni CV de profil -> refusé', await call('POST', '/postuler', { token: tEtu, body: {
+  offre_id: offre3.body.offre?.id, lettre_motivation: lettre,
+} }), 422);
+
+console.log('--- Nettoyage (suppression des comptes de test par l\'admin)');
+const me = await call('GET', '/me', { token: tEtu });
+check('Admin supprime l\'étudiant de test', await call('DELETE', `/users/${me.body.id}`, { token: tAdm }), 200);
+check('Admin supprime l\'entreprise de test', await call('DELETE', `/users/${userEnt?.id}`, { token: tAdm }), 200);
+
+console.log(`\nRésultat : ${ok} OK / ${ko} échec(s)\n`);
+process.exit(ko ? 1 : 0);

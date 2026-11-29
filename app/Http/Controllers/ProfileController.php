@@ -1,0 +1,259 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Entreprise;
+use App\Models\Profile;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+
+class ProfileController extends Controller
+{
+    private const DISQUE_CV = 'local';
+
+    /**
+     * Priorité 2 — règles des champs du profil enrichi.
+     * Le parcours scolaire (niveau, filière, établissement) n'est exigé
+     * que pour les étudiants et jeunes diplômés : un professionnel en
+     * recherche d'emploi n'en a pas forcément.
+     */
+    private function reglesProfil(bool $creation): array
+    {
+        $req = $creation ? 'required' : 'sometimes';
+        $scolaire = $creation ? 'required_unless:type_profil,professionnel|nullable' : 'sometimes|nullable';
+
+        return [
+            'type_profil'   => ['sometimes', Rule::in(Profile::TYPES)],
+            'nom'           => "$req|string|max:255",
+            'prenom'        => "$req|string|max:255",
+            'niveau_etude'  => "$scolaire|string|max:255",
+            'filiere'       => "$scolaire|string|max:255",
+            'etablissement' => "$scolaire|string|max:255",
+            'sexe'          => "$req|string|max:255",
+            'age'           => "$req|integer|min:14|max:100",
+            'telephone'     => [$req, 'string', 'max:20', 'regex:/^\\+?[0-9 ]{8,20}$/'],
+            'ville'         => 'sometimes|nullable|string|max:100',
+            'competences'   => 'sometimes|nullable|array|max:20',
+            'competences.*' => 'nullable|string|max:40', // les cases vides sont ignorées au nettoyage
+            'disponibilite' => 'sometimes|nullable|string|max:100',
+            'presentation'  => 'sometimes|nullable|string|max:1500',
+        ];
+    }
+
+    /** Nettoie la liste des compétences (espaces, doublons, vides). */
+    private function nettoyerCompetences(array $donnees): array
+    {
+        if (array_key_exists('competences', $donnees) && is_array($donnees['competences'])) {
+            $donnees['competences'] = array_values(array_unique(array_filter(
+                array_map(fn ($c) => trim((string) $c), $donnees['competences'])
+            )));
+        }
+        return $donnees;
+    }
+
+    /**
+     * Affiche le profil de l'utilisateur connecté.
+     */
+    public function index()
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json(['message' => 'Utilisateur non authentifié.'], 401);
+        }
+
+        $profile = Profile::where('user_id', $user->id)->first();
+
+        if (!$profile) {
+            return response()->json(['message' => 'Vous n\'avez pas encore de profil.'], 404);
+        }
+
+        return response()->json($profile, 200);
+    }
+
+    /**
+     * Crée le profil de l'utilisateur connecté.
+     */
+    public function store(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json(['message' => 'Utilisateur non authentifié.'], 401);
+        }
+
+        // Correction lot 2 : un profil VIDE est créé à l'inscription, donc ce
+        // contrôle renvoyait TOUJOURS 409. On bloque seulement si le profil
+        // est déjà rempli ; sinon on complète le profil vide existant.
+        $existant = Profile::where('user_id', $user->id)->first();
+        if ($existant && $existant->nom) {
+            return response()->json(['message' => 'Vous avez déjà un profil.'], 409);
+        }
+
+        $validator = Validator::make($request->all(), $this->reglesProfil(true));
+
+        if ($validator->fails()) {
+            return response()->json(['erreurs' => $validator->errors()], 422);
+        }
+
+        // Création du profil (ou complétion du profil vide créé à l'inscription)
+        $profile = Profile::updateOrCreate(
+            ['user_id' => $user->id],
+            $this->nettoyerCompetences($validator->validated())
+        );
+
+        return response()->json(['message' => 'Profil créé avec succès.', 'profile' => $profile], 201);
+    }
+
+    /**
+     * Affiche le profil de l'utilisateur connecté.
+     */
+  public function getparametre()
+{
+    $user = Auth::user();
+
+    $entreprise = Entreprise::where('user_id', $user->id)->first();
+
+    if (!$entreprise) {
+        return response()->json(['message' => 'Aucun paramètre entreprise trouvé.'], 404);
+    }
+
+    // Lot 4 : on joint l'email du compte (affiché dans les paramètres, non modifiable ici)
+    return response()->json([...$entreprise->toArray(), 'email' => $user->email], 200);
+}
+
+
+    /**
+     * Met à jour le profil de l'utilisateur connecté.
+     */
+    public function update(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json(['message' => 'Utilisateur non authentifié.'], 401);
+        }
+
+        $profile = Profile::where('user_id', $user->id)->first();
+        if (!$profile) {
+            return response()->json(['message' => 'Vous n\'avez pas encore de profil.'], 404);
+        }
+
+        $validator = Validator::make($request->all(), $this->reglesProfil(false));
+
+        if ($validator->fails()) {
+            return response()->json(['erreurs' => $validator->errors()], 422);
+        }
+
+        $profile->update($this->nettoyerCompetences($validator->validated()));
+
+        return response()->json(['message' => 'Profil mis à jour avec succès.', 'profile' => $profile], 200);
+    }
+
+    /**
+     * Supprime le profil de l'utilisateur connecté.
+     */
+    public function destroy()
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return response()->json(['message' => 'Utilisateur non authentifié.'], 401);
+        }
+
+        $profile = Profile::where('user_id', $user->id)->first();
+        if (!$profile) {
+            return response()->json(['message' => 'Vous n\'avez pas de profil à supprimer.'], 404);
+        }
+
+        $profile->delete();
+
+        return response()->json(['message' => 'Profil supprimé avec succès.'], 200);
+    }
+    /* ---------------- Priorité 2 : CV enregistré dans le profil ---------------- */
+
+    /** Enregistre (ou remplace) le CV du profil : PDF, 2 Mo max. */
+    public function envoyerCv(Request $request)
+    {
+        $request->validate(
+            ['cv' => 'required|file|mimes:pdf|max:2048'],
+            ['cv.required' => 'Choisissez un fichier PDF.', 'cv.mimes' => 'Le CV doit être un fichier PDF.',
+             'cv.file' => 'Le CV doit être un fichier PDF.', 'cv.max' => 'Le CV ne doit pas dépasser 2 Mo.']
+        );
+
+        $profile = Profile::firstOrCreate(['user_id' => Auth::id()]);
+        $ancien = $profile->cv;
+
+        $profile->update(['cv' => $request->file('cv')->store('cvs-profils', self::DISQUE_CV)]);
+
+        // L'ancien fichier n'est plus utile (les candidatures gardent leur propre copie)
+        if ($ancien) {
+            Storage::disk(self::DISQUE_CV)->delete($ancien);
+        }
+
+        return response()->json(['message' => 'CV enregistré dans votre profil.', 'profile' => $profile->fresh()], 200);
+    }
+
+    /** Télécharge son propre CV de profil. */
+    public function telechargerCv()
+    {
+        $profile = Profile::where('user_id', Auth::id())->first();
+
+        if (!$profile?->cv || !Storage::disk(self::DISQUE_CV)->exists($profile->cv)) {
+            return response()->json(['message' => 'Aucun CV enregistré.'], 404);
+        }
+
+        return Storage::disk(self::DISQUE_CV)->download($profile->cv, 'mon-cv.pdf');
+    }
+
+    /** Retire le CV du profil. */
+    public function supprimerCv()
+    {
+        $profile = Profile::where('user_id', Auth::id())->first();
+
+        if ($profile?->cv) {
+            Storage::disk(self::DISQUE_CV)->delete($profile->cv);
+            $profile->update(['cv' => null]);
+        }
+
+        return response()->json(['message' => 'CV retiré de votre profil.'], 200);
+    }
+
+public function updateParametreEntreprise(Request $request)
+{
+    $entreprise = Entreprise::where('user_id', Auth::id())->first();
+
+    if (!$entreprise) {
+        return response()->json(['message' => 'Aucune entreprise associée à cet utilisateur.'], 404);
+    }
+
+    /*
+     * Lot 4 : l'entreprise peut aussi modifier son nom, son secteur, son
+     * contact et sa localisation (le formulaire les affichait mais l'API les
+     * ignorait). Tous les champs sont facultatifs : seuls ceux envoyés sont
+     * modifiés (avant, un champ absent était remis à vide).
+     */
+    $validator = Validator::make($request->all(), [
+        'nom_entreprise'   => 'sometimes|required|string|max:255',
+        'secteur_activite' => 'sometimes|required|string|max:255',
+        'contact'          => 'sometimes|required|string|max:255|unique:entreprises,contact,' . $entreprise->id,
+        'localisation'     => 'nullable|string|max:255',
+        'description'      => 'nullable|string|max:1000',
+        'facebook'         => 'nullable|url|max:255',
+        'linkedin'         => 'nullable|url|max:255',
+        'instagram'        => 'nullable|url|max:255',
+        'logo'             => 'nullable|url|max:255',
+        'favicon'          => 'nullable|url|max:255',
+    ], [
+        'contact.unique' => 'Ce contact est déjà utilisé par une autre entreprise.',
+        '*.url'          => 'Ce lien doit être une adresse web valide (https://...).',
+    ]);
+
+    if ($validator->fails()) {
+        return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+    }
+
+    $entreprise->update($validator->validated());
+
+    return response()->json(['message' => 'Paramètres entreprise mis à jour avec succès.', 'entreprise' => $entreprise], 200);
+}
+}

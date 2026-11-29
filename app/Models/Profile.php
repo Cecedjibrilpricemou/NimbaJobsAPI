@@ -1,0 +1,36 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * Profil du candidat (étudiant, jeune diplômé ou professionnel).
+ * Priorité 2 : ville, compétences, disponibilité, présentation et CV
+ * enregistré une fois (réutilisable à chaque candidature).
+ */
+class Profile extends Model
+{
+    public const TYPES = ['etudiant', 'diplome', 'professionnel'];
+
+    protected $guarded = ['id'];
+
+    /** Le chemin interne du CV n'est jamais exposé : on indique seulement s'il existe */
+    protected $hidden = ['cv'];
+    protected $appends = ['a_un_cv'];
+
+    protected function casts(): array
+    {
+        return ['competences' => 'array'];
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function getAUnCvAttribute(): bool
+    {
+        return !empty($this->cv);
+    }
+}

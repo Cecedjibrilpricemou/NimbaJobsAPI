@@ -1,0 +1,234 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use App\Models\User;
+use App\Models\Candidature;
+use App\Models\Entreprise;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
+
+class UserController extends Controller
+{
+    /*
+     * NB (lot 1) : show / update / destroy sont désormais réservées à l'ADMIN
+     * (middleware "admin" dans routes/api.php). Avant, n'importe quel
+     * utilisateur connecté pouvait lire, modifier ou supprimer n'importe quel
+     * compte en changeant l'id dans l'URL (faille IDOR).
+     */
+
+    /**
+     * Affiche un utilisateur et sa fiche liée (profil étudiant ou entreprise).
+     */
+    public function show($id)
+    {
+        // Correction : la relation "etudiant" n'existe pas sur User
+        // (elle faisait planter la route). La fiche étudiant = "profile".
+        $user = User::with(['profile', 'entreprise'])->find($id);
+
+        if (!$user) {
+            return response()->json(['message' => 'Utilisateur non trouvé'], 404);
+        }
+
+        return response()->json($user);
+    }
+
+    /**
+     * Met à jour l'email / le mot de passe d'un utilisateur (admin).
+     * Pour une entreprise, permet aussi de modifier description, contact et logo.
+     */
+    public function update(Request $request, $id)
+    {
+        $user = User::find($id);
+
+        if (!$user) {
+            return response()->json(['message' => 'Utilisateur non trouvé'], 404);
+        }
+
+        // Correction : les colonnes "nomcomplet" et "telephone" n'existent pas
+        // dans la table users -> la validation "unique:users,telephone"
+        // provoquait une erreur SQL. On ne valide que les vraies colonnes.
+        $validator = Validator::make($request->all(), [
+            'email'       => 'sometimes|string|email|max:255|unique:users,email,' . $user->id,
+            'password'    => 'nullable|string|min:8',
+            'description' => 'nullable|string|max:1000',
+            'contact'     => 'sometimes|string|max:255|unique:entreprises,contact,' . ($user->entreprise?->id ?? 'NULL'),
+            'logo'        => 'nullable|string|max:255',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json($validator->errors(), 400);
+        }
+
+        if ($request->filled('email')) {
+            $user->email = $request->email;
+        }
+        if ($request->filled('password')) {
+            $user->password = Hash::make($request->password);
+        }
+        $user->save();
+
+        if ($user->role === 'entreprise' && $user->entreprise) {
+            $user->entreprise->update($request->only(['description', 'contact', 'logo']));
+        }
+
+        return response()->json([
+            'message' => 'Utilisateur mis à jour avec succès',
+            'user' => $user->load(['profile', 'entreprise']),
+        ], 200);
+    }
+
+    /**
+     * Supprime un utilisateur (admin).
+     * Le profil, la fiche entreprise, ses offres et ses candidatures sont
+     * supprimés automatiquement grâce aux clés étrangères "onDelete('cascade')".
+     */
+    public function destroy($id)
+    {
+        $user = User::find($id);
+
+        if (!$user) {
+            return response()->json(['message' => 'Utilisateur non trouvé'], 404);
+        }
+
+        // Garde-fou : un admin ne peut pas supprimer son propre compte
+        // (sinon plus personne ne peut administrer la plateforme).
+        if ((int) $user->id === (int) Auth::id()) {
+            return response()->json(['message' => 'Vous ne pouvez pas supprimer votre propre compte.'], 422);
+        }
+
+        // Lot 2 : supprimer aussi les CV PDF concernés (candidatures de
+        // l'étudiant, ou candidatures reçues sur les offres de l'entreprise),
+        // que la cascade en base ne supprime pas du disque.
+        $offreIds = $user->entreprise?->offres()->pluck('id') ?? collect();
+        Candidature::supprimerFichiersCv(
+            Candidature::where('user_id', $user->id)->orWhereIn('offre_id', $offreIds)->get()
+        );
+
+        // Priorité 2 : CV enregistré dans le profil
+        $cvProfil = \App\Models\Profile::where('user_id', $user->id)->value('cv');
+        if ($cvProfil) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($cvProfil);
+        }
+
+        $user->delete();
+
+        return response()->json(['message' => 'Utilisateur supprimé avec succès'], 200);
+    }
+
+public function validerentreprise($id)
+{
+    $user = Auth::user(); //  Récupère l'utilisateur connecté
+
+    // 🔒 Vérifie que l'utilisateur est admin
+    if ($user->role !== 'admin') {
+        return response()->json([
+            'message' => 'Seuls les admins peuvent valider un compte entreprise.'
+        ], 403);
+    }
+
+    // 🔍 Recherche de l'entreprise liée à ce user
+    $entreprise = Entreprise::where('user_id', $id)->first();
+
+    if (!$entreprise) {
+        return response()->json([
+            'message' => 'Entreprise introuvable pour cet utilisateur.'
+        ], 404);
+    }
+
+    // 🔁 Vérifie si déjà validée
+    if ($entreprise->statut === 'valider') {
+        return response()->json([
+            'message' => 'Cette entreprise est déjà validée.'
+        ], 409);
+    }
+
+    // ✅ Mise à jour du statut
+    $entreprise->statut = 'valider';
+    $entreprise->save();
+
+    // 📤 Réponse JSON
+    return response()->json([
+        'message' => 'Entreprise validée avec succès.',
+        'entreprise' => $entreprise
+    ], 200);
+}
+    
+public function refuserentreprise($id)
+{
+    $user = Auth::user(); //  Récupère l'utilisateur connecté
+
+    // 🔒 Vérifie que l'utilisateur est admin
+    if ($user->role !== 'admin') {
+        return response()->json([
+            'message' => 'Seuls les admins peuvent annuler un compte entreprise.'
+        ], 403);
+    }
+
+    // 🔍 Recherche de l'entreprise liée à ce user
+    $entreprise = Entreprise::where('user_id', $id)->first();
+
+    if (!$entreprise) {
+        return response()->json([
+            'message' => 'Entreprise introuvable pour cet utilisateur.'
+        ], 404);
+    }
+
+    // 🔁 Vérifie si déjà annulée
+    if ($entreprise->statut === 'annuler') {
+        return response()->json([
+            'message' => 'Cette entreprise est déjà annulée.'
+        ], 409);
+    }
+
+    // Mise à jour du statut
+    $entreprise->statut = 'annuler';
+    $entreprise->save();
+
+    // Réponse JSON
+    return response()->json([
+        'message' => 'Entreprise annulée avec succès.',
+        'entreprise' => $entreprise
+    ], 200);
+}
+    public function nombreEntreprises()
+    {
+    $nombreEntreprises =Entreprise::count();
+
+    return response()->json([
+        'nombre_entreprises' => $nombreEntreprises
+    ], 200);
+    }
+   public function nombreEtudiants()
+{
+    // Compter les utilisateurs ayant le rôle "etudiant"
+    $nombreEtudiants =User::where('role', 'etudiant')->count();
+
+    return response()->json([
+        'nombre_etudiants' => $nombreEtudiants
+    ], 200);
+}
+// modification de mot de passe
+public function changerMotDePasse(Request $request)
+{
+    $request->validate([
+        'ancien_mot_de_passe' => 'required',
+        'nouveau_mot_de_passe' => 'required|min:8',
+    ]);
+
+    $user = Auth::user();
+
+    if (!Hash::check($request->ancien_mot_de_passe, $user->password)) {
+        return response()->json(['message' => 'Ancien mot de passe incorrect.'], 422);
+    }
+
+    $user->password = Hash::make($request->nouveau_mot_de_passe);
+    $user->save();
+
+    return response()->json(['message' => 'Mot de passe mis à jour avec succès.']);
+}
+
+    
+}

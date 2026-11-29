@@ -1,0 +1,34 @@
+# ---------------------------------------------------------------------------
+# Base de données PostgreSQL du projet Gestion de stage (développement local)
+#
+# Démarrer   : docker compose up -d
+# Arrêter    : docker compose down          (les données sont conservées)
+# Tout effacer (données comprises) : docker compose down -v
+#
+# Les identifiants sont lus dans le fichier .env (DB_DATABASE, DB_USERNAME,
+# DB_PASSWORD) : rien n'est écrit en dur ici.
+# Port exposé : 5434 sur la machine (5433 est utilisé par BaoBao)
+# -> dans .env : DB_CONNECTION=pgsql, DB_HOST=127.0.0.1, DB_PORT=5434
+# ---------------------------------------------------------------------------
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: gestion_stage_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: Africa/Conakry
+    ports:
+      - "127.0.0.1:${DB_PORT:-5434}:5432"   # accessible uniquement depuis ce PC
+    volumes:
+      - gestion_stage_pgdata:/var/lib/postgresql/data   # persistance des données
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  gestion_stage_pgdata:

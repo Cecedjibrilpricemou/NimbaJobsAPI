@@ -1,0 +1,53 @@
+<?php
+
+namespace App\Providers;
+
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\ServiceProvider;
+
+class AppServiceProvider extends ServiceProvider
+{
+    /**
+     * Register any application services.
+     */
+    public function register(): void
+    {
+        //
+    }
+
+    /**
+     * Bootstrap any application services.
+     */
+    public function boot(): void
+    {
+        /*
+         * Limiteurs de requêtes NOMMÉS (utilisés dans routes/api.php via
+         * "throttle:login", "throttle:inscription", "throttle:contact").
+         *
+         * Pourquoi nommés ? Avec "throttle:5,1", toutes les routes partagent
+         * le même compteur par IP : 2 inscriptions + 3 connexions suffisaient
+         * à bloquer l'utilisateur. Chaque limiteur a ici son propre compteur.
+         */
+
+        // Connexion : 5 essais / minute pour un même email depuis une même IP
+        // (anti force brute) + 20 / minute par IP tous emails confondus.
+        RateLimiter::for('login', function (Request $request) {
+            $email = strtolower((string) $request->input('email'));
+
+            return [
+                Limit::perMinute(5)->by('login:' . $email . '|' . $request->ip()),
+                Limit::perMinute(20)->by('login-ip:' . $request->ip()),
+            ];
+        });
+
+        // Inscription : 10 comptes / minute par IP (anti création massive)
+        RateLimiter::for('inscription', fn (Request $request) =>
+            Limit::perMinute(10)->by('inscription:' . $request->ip()));
+
+        // Formulaire de contact de l'accueil : 5 messages / minute par IP
+        RateLimiter::for('contact', fn (Request $request) =>
+            Limit::perMinute(5)->by('contact:' . $request->ip()));
+    }
+}
