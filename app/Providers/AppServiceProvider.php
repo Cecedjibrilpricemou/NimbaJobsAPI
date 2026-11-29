@@ -43,6 +43,10 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // Inscription : 10 comptes / minute par IP (anti création massive)
+        // Code de connexion : 30 requêtes / minute par IP ; la vraie limite est de 5 essais par code
+        RateLimiter::for('otp', fn (Request $request) =>
+            Limit::perMinute(30)->by('otp:' . $request->ip()));
+
         RateLimiter::for('inscription', fn (Request $request) =>
             Limit::perMinute(10)->by('inscription:' . $request->ip()));
 

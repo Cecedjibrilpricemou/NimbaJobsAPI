@@ -45,6 +45,12 @@ Route::post('login', [AuthController::class, 'login'])
     ->middleware('throttle:login')
     ->name('auth.login');
 
+// Double authentification : saisie et renvoi du code reçu par email
+Route::middleware('throttle:otp')->group(function () {
+    Route::post('login/otp/verifier', [AuthController::class, 'verifierOtp'])->name('auth.otp.verifier');
+    Route::post('login/otp/renvoyer', [AuthController::class, 'renvoyerOtp'])->name('auth.otp.renvoyer');
+});
+
 // Offres affichées sur la page d'accueil (consultation libre)
 Route::get('offre', [OffreController::class, 'index'])->name('offres.index');
 Route::get('offresafficher', [OffreController::class, 'toutesLesOffresPaginees'])->name('offres.paginees');

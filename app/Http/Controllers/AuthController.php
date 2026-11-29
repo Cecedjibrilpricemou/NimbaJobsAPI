@@ -11,9 +11,12 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use App\Services\OtpConnexionService;
 
 class AuthController extends Controller
 {
+    public function __construct(private OtpConnexionService $otp) {}
+
     // nombre d'offre
     public function nombreOffresPubliees(){
          $user = Auth::user();
@@ -160,6 +163,69 @@ class AuthController extends Controller
             }
         }
 
+        // Double authentification : le mot de passe est bon, mais le jeton
+        // n'est délivré qu'après saisie du code envoyé par email.
+        Auth::logout(); // invalide le jeton généré par Auth::attempt
+
+        try {
+            $challenge = $this->otp->demarrer($user);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json(['error' => "Le code de connexion n'a pas pu être envoyé. Réessayez dans un instant."], 503);
+        }
+
+        return response()->json([
+            'otp_requis'   => true,
+            'challenge'    => $challenge,
+            'email_masque' => OtpConnexionService::masquerEmail($user->email),
+            'expire_dans'  => OtpConnexionService::DUREE_MINUTES * 60,
+            'renvoi_dans'  => OtpConnexionService::DELAI_RENVOI_SECONDES,
+        ], 202);
+    }
+
+    /**
+     * Étape 2 de la connexion : vérification du code reçu par email.
+     * Réponse identique à l'ancienne connexion (jeton, rôle, email).
+     */
+    public function verifierOtp(Request $request)
+    {
+        $request->validate(
+            ['challenge' => 'required|string', 'code' => ['required', 'regex:/^[0-9]{4}$/']],
+            ['code.required' => 'Saisissez le code reçu par email.', 'code.regex' => 'Le code contient 4 chiffres.']
+        );
+
+        $otp = $this->otp->trouver($request->input('challenge'));
+        if (!$otp || !$otp->user) {
+            return response()->json(['error' => 'Cette demande de connexion n\'est plus valide. Reconnectez-vous.', 'recommencer' => true], 410);
+        }
+        if ($otp->estExpire()) {
+            $otp->delete();
+            return response()->json(['error' => 'Le code a expiré. Reconnectez-vous pour en recevoir un nouveau.', 'recommencer' => true], 410);
+        }
+
+        if (!Hash::check($request->input('code'), $otp->code_hash)) {
+            $otp->increment('tentatives');
+            $restants = OtpConnexionService::ESSAIS_MAX - $otp->tentatives;
+            if ($restants <= 0) {
+                $otp->delete();
+                return response()->json(['error' => 'Trop d\'essais incorrects. Reconnectez-vous pour recevoir un nouveau code.', 'recommencer' => true], 410);
+            }
+            return response()->json([
+                'error' => "Code incorrect. Il vous reste {$restants} essai" . ($restants > 1 ? 's' : '') . '.',
+                'essais_restants' => $restants,
+            ], 422);
+        }
+
+        $user = $otp->user;
+        $otp->delete(); // code à usage unique
+
+        // Le statut a pu changer entre les deux étapes (ex. entreprise suspendue)
+        if ($user->role === 'entreprise' && $user->entreprise?->statut !== 'valider') {
+            return response()->json(['error' => "Votre compte entreprise n'est pas actif.", 'recommencer' => true], 403);
+        }
+
+        $token = Auth::login($user);
+
         return response()->json([
             'message' => 'Connexion réussie',
             'access_token' => $token,
@@ -168,6 +234,37 @@ class AuthController extends Controller
             'role' => $user->role,
             'email' => $user->email
         ], 200);
+    }
+
+    /** Renvoi d'un nouveau code (après 60 s, 3 fois maximum). */
+    public function renvoyerOtp(Request $request)
+    {
+        $request->validate(['challenge' => 'required|string']);
+
+        $otp = $this->otp->trouver($request->input('challenge'));
+        if (!$otp || !$otp->user) {
+            return response()->json(['error' => 'Cette demande de connexion n\'est plus valide. Reconnectez-vous.', 'recommencer' => true], 410);
+        }
+        if ($otp->renvois >= OtpConnexionService::RENVOIS_MAX) {
+            return response()->json(['error' => 'Nombre maximal de renvois atteint. Reconnectez-vous.', 'recommencer' => true], 429);
+        }
+        if (($attente = $this->otp->attenteRenvoi($otp)) > 0) {
+            return response()->json(['error' => "Patientez {$attente} s avant de demander un nouveau code.", 'renvoi_dans' => $attente], 429);
+        }
+
+        try {
+            $this->otp->renvoyer($otp);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json(['error' => "Le code n'a pas pu être envoyé. Réessayez dans un instant."], 503);
+        }
+
+        return response()->json([
+            'message' => 'Un nouveau code a été envoyé.',
+            'expire_dans' => OtpConnexionService::DUREE_MINUTES * 60,
+            'renvoi_dans' => OtpConnexionService::DELAI_RENVOI_SECONDES,
+            'renvois_restants' => OtpConnexionService::RENVOIS_MAX - $otp->renvois,
+        ]);
     }
 
     /**

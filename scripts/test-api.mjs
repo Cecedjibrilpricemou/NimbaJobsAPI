@@ -70,6 +70,25 @@ function check(label, res, attendu) {
   return res;
 }
 
+/**
+ * Connexion en deux étapes (double authentification) :
+ * /login -> challenge, puis lecture du code dans storage/logs/laravel.log
+ * (MAIL_MAILER=log en local : ligne "[OTP-DEV] email : code"), puis vérification.
+ */
+const JOURNAL = new URL('../storage/logs/laravel.log', import.meta.url);
+function dernierCode(email) {
+  const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[OTP-DEV] ${email} :`));
+  return lignes.at(-1)?.split(':').pop().trim();
+}
+async function connecter(label, identifiants) {
+  const etape1 = check(`${label} — mot de passe (code envoyé)`, await call('POST', '/login', { body: identifiants }), 202);
+  if (etape1.body?.access_token) { ko++; console.log('❌ Jeton délivré AVANT la saisie du code'); }
+  const code = dernierCode(identifiants.email);
+  return check(`${label} — code à 4 chiffres`, await call('POST', '/login/otp/verifier', {
+    body: { challenge: etape1.body?.challenge, code },
+  }), 200);
+}
+
 const t = Date.now();
 const etu = { email: `etudiant.${t}@test.gn`, password: 'MotDePasse123' };
 const ent = {
@@ -86,7 +105,7 @@ check('Supprimer un user SANS token -> refusé', await call('DELETE', '/users/1'
 
 console.log('--- Étudiant');
 check('Inscription étudiant', await call('POST', '/register/etudiant', { body: etu }), 201);
-const logEtu = check('Connexion étudiant', await call('POST', '/login', { body: etu }), 200);
+const logEtu = await connecter('Connexion étudiant', etu);
 const tEtu = logEtu.body.access_token;
 check('Étudiant -> liste des étudiants (admin) refusé', await call('GET', '/etudiantliste', { token: tEtu }), 403);
 check('Étudiant -> lire users/1 (IDOR) refusé', await call('GET', '/users/1', { token: tEtu }), 403);
@@ -99,9 +118,7 @@ else { ok++; console.log('✅ Aucun token délivré avant validation'); }
 check('Connexion entreprise non validée -> bloquée', await call('POST', '/login', { body: ent }), 403);
 
 console.log('--- Admin');
-const logAdm = check('Connexion admin', await call('POST', '/login', {
-  body: { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD },
-}), 200);
+const logAdm = await connecter('Connexion admin', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
 const tAdm = logAdm.body.access_token;
 const liste = check('Admin -> liste des entreprises', await call('GET', '/entrepriseliste', { token: tAdm }), 200);
 const userEnt = liste.body.liste_des_entreprises?.find((u) => u.email === ent.email);
@@ -109,7 +126,7 @@ check('Admin -> valider l\'entreprise', await call('PUT', `/validerentreprise/${
 check('Admin -> fiche utilisateur', await call('GET', `/users/${userEnt?.id}`, { token: tAdm }), 200);
 
 console.log('--- Entreprise validée');
-const logEnt = check('Connexion entreprise validée', await call('POST', '/login', { body: ent }), 200);
+const logEnt = await connecter('Connexion entreprise validée', ent);
 const tEnt = logEnt.body.access_token;
 const today = new Date().toISOString().slice(0, 10);
 const offre = check('Créer une offre', await call('POST', '/offre', { token: tEnt, body: {
@@ -276,6 +293,25 @@ const offre3 = await call('POST', '/offre', { token: tEnt, body: {
 check('Postuler sans fichier ni CV de profil -> refusé', await call('POST', '/postuler', { token: tEtu, body: {
   offre_id: offre3.body.offre?.id, lettre_motivation: lettre,
 } }), 422);
+
+console.log('--- Double authentification (code par email)');
+check('Mauvais mot de passe -> refusé, aucun code', await call('POST', '/login', { body: { email: etu.email, password: 'faux-mdp-123' } }), 401);
+const d1 = check('Mot de passe correct -> 202 + challenge', await call('POST', '/login', { body: etu }), 202);
+if (d1.body?.challenge?.length === 64 && /\*/.test(d1.body?.email_masque ?? '') && !d1.body?.access_token) { ok++; console.log(`✅ Challenge opaque, email masqué (${d1.body.email_masque}), pas de jeton`); }
+else { ko++; console.log('❌ Réponse inattendue :', JSON.stringify(d1.body)); }
+const bon = dernierCode(etu.email);
+const faux = bon === '0000' ? '1111' : '0000';
+const e1 = check('Code faux -> 422 avec essais restants', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: faux } }), 422);
+if (e1.body?.essais_restants === 4) { ok++; console.log('✅ 4 essais restants'); } else { ko++; console.log('❌ essais_restants =', e1.body?.essais_restants); }
+check('Code mal formé (3 chiffres) -> 422', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: '123' } }), 422);
+check('Challenge inconnu -> 410', await call('POST', '/login/otp/verifier', { body: { challenge: 'x'.repeat(64), code: bon } }), 410);
+check('Renvoi immédiat -> 429 (attendre 60 s)', await call('POST', '/login/otp/renvoyer', { body: { challenge: d1.body.challenge } }), 429);
+check('Bon code -> jeton', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: bon } }), 200);
+check('Code déjà utilisé -> 410', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: bon } }), 410);
+const d2 = await call('POST', '/login', { body: etu });
+for (let i = 0; i < 4; i++) await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: faux } });
+check('5e code faux -> 410, il faut se reconnecter', await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: faux } }), 410);
+check('Bon code après blocage -> 410', await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: dernierCode(etu.email) } }), 410);
 
 console.log('--- Nettoyage (suppression des comptes de test par l\'admin)');
 const me = await call('GET', '/me', { token: tEtu });
