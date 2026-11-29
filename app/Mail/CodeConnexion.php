@@ -9,7 +9,7 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
 /**
- * Email contenant le code de connexion à 4 chiffres.
+ * Email contenant le code de connexion à 6 chiffres.
  * Envoyé par le SMTP de Brevo (MAIL_* dans .env) ; en développement,
  * MAIL_MAILER=log l'écrit dans storage/logs/laravel.log.
  */

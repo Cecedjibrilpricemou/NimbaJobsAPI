@@ -190,8 +190,8 @@ class AuthController extends Controller
     public function verifierOtp(Request $request)
     {
         $request->validate(
-            ['challenge' => 'required|string', 'code' => ['required', 'regex:/^[0-9]{4}$/']],
-            ['code.required' => 'Saisissez le code reçu par email.', 'code.regex' => 'Le code contient 4 chiffres.']
+            ['challenge' => 'required|string', 'code' => ['required', 'regex:/^[0-9]{6}$/']],
+            ['code.required' => 'Saisissez le code reçu par email.', 'code.regex' => 'Le code contient 6 chiffres.']
         );
 
         $otp = $this->otp->trouver($request->input('challenge'));

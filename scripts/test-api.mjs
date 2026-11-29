@@ -84,7 +84,7 @@ async function connecter(label, identifiants) {
   const etape1 = check(`${label} — mot de passe (code envoyé)`, await call('POST', '/login', { body: identifiants }), 202);
   if (etape1.body?.access_token) { ko++; console.log('❌ Jeton délivré AVANT la saisie du code'); }
   const code = dernierCode(identifiants.email);
-  return check(`${label} — code à 4 chiffres`, await call('POST', '/login/otp/verifier', {
+  return check(`${label} — code à 6 chiffres`, await call('POST', '/login/otp/verifier', {
     body: { challenge: etape1.body?.challenge, code },
   }), 200);
 }
@@ -300,10 +300,10 @@ const d1 = check('Mot de passe correct -> 202 + challenge', await call('POST', '
 if (d1.body?.challenge?.length === 64 && /\*/.test(d1.body?.email_masque ?? '') && !d1.body?.access_token) { ok++; console.log(`✅ Challenge opaque, email masqué (${d1.body.email_masque}), pas de jeton`); }
 else { ko++; console.log('❌ Réponse inattendue :', JSON.stringify(d1.body)); }
 const bon = dernierCode(etu.email);
-const faux = bon === '0000' ? '1111' : '0000';
+const faux = bon === '000000' ? '111111' : '000000';
 const e1 = check('Code faux -> 422 avec essais restants', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: faux } }), 422);
 if (e1.body?.essais_restants === 4) { ok++; console.log('✅ 4 essais restants'); } else { ko++; console.log('❌ essais_restants =', e1.body?.essais_restants); }
-check('Code mal formé (3 chiffres) -> 422', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: '123' } }), 422);
+check('Code mal formé (4 chiffres) -> 422', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: '1234' } }), 422);
 check('Challenge inconnu -> 410', await call('POST', '/login/otp/verifier', { body: { challenge: 'x'.repeat(64), code: bon } }), 410);
 check('Renvoi immédiat -> 429 (attendre 60 s)', await call('POST', '/login/otp/renvoyer', { body: { challenge: d1.body.challenge } }), 429);
 check('Bon code -> jeton', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: bon } }), 200);

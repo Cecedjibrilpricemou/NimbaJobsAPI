@@ -14,7 +14,7 @@
             Saisissez ce code sur la page de connexion pour accéder à votre espace.
           </p>
           <div style="text-align:center;margin:0 0 22px;">
-            <span style="display:inline-block;padding:14px 26px;border-radius:12px;background:#f5fdff;border:2px solid #81d86f;font-size:34px;letter-spacing:14px;font-weight:bold;color:#073341;font-family:'Courier New',monospace;">{{ $code }}</span>
+            <span style="display:inline-block;padding:14px 26px;border-radius:12px;background:#f5fdff;border:2px solid #81d86f;font-size:32px;letter-spacing:10px;font-weight:bold;color:#073341;font-family:'Courier New',monospace;">{{ $code }}</span>
           </div>
           <p style="margin:0 0 6px;font-size:14px;color:#5c6b78;">Ce code expire dans <strong>{{ $minutes }} minutes</strong>.</p>
           <p style="margin:0;font-size:14px;color:#5c6b78;">Vous n'êtes pas à l'origine de cette connexion ? Ignorez cet email et changez votre mot de passe : quelqu'un connaît peut-être votre mot de passe actuel.</p>

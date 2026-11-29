@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
- * Double authentification par email (code à 4 chiffres).
+ * Double authentification par email (code à 6 chiffres).
  *
  * Règles de sécurité :
  *  - code aléatoire (random_int), haché en base, valable 10 minutes ;
@@ -87,9 +87,11 @@ class OtpConnexionService
         return $visible . str_repeat('*', max(3, mb_strlen($nom) - mb_strlen($visible))) . '@' . $domaine;
     }
 
+    public const LONGUEUR = 6;
+
     private function genererCode(): string
     {
-        return str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+        return str_pad((string) random_int(0, 10 ** self::LONGUEUR - 1), self::LONGUEUR, '0', STR_PAD_LEFT);
     }
 
     private function envoyer(User $user, string $code): void

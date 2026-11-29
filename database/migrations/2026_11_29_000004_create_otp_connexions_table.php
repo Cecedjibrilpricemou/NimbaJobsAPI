@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Double authentification à la connexion : un code à 4 chiffres est envoyé
+ * Double authentification à la connexion : un code à 6 chiffres (4 à l'origine) est envoyé
  * par email après la vérification du mot de passe.
  *
  * Rien n'est stocké en clair :
