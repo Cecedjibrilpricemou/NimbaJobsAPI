@@ -20,7 +20,7 @@ class NotificationEntreprise
         return config('app.front_url') . '/pro/connexion?email=' . urlencode($email);
     }
 
-    /** @return bool true si l'email est parti */
+    /** @return bool true si l'email a été mis en file d'envoi (envoyé en arrière-plan par le worker) */
     public static function envoyer(Entreprise $entreprise, string $statut, ?string $motif = null, array $aCorriger = []): bool
     {
         $user = $entreprise->user;

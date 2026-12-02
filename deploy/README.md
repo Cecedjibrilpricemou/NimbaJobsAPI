@@ -5,6 +5,7 @@ Architecture sur un seul domaine (`https://votre-domaine.com`) :
 ```
 Internet ─► Traefik (Dokploy, HTTPS Let's Encrypt)
               ├─ /api/...  ─► service "api"       (dépôt GestionStage-api, docker-compose.prod.yml)
+              │               + service "worker"    (emails en arrière-plan, codes en priorité)
               │               + service "scheduler" (tâches planifiées, même image)
               │               + volume "fichiers"   (pièces KYC, CV : conservés entre déploiements)
               └─ le reste   ─► application "front" (dépôt GestionStage, Dockerfile, Nginx)
@@ -68,6 +69,11 @@ première exécution) et *Require branches to be up to date*. Liste de contourne
   avec `ADMIN_EMAIL` et `ADMIN_PASSWORD` renseignés dans l'environnement :
   `php artisan db:seed --class=AdminSeeder --force`
 - Vérifier : `https://votre-domaine.com/api/offre` répond.
+
+Le service `worker` envoie les emails en arrière-plan : s'il est arrêté, les codes à
+6 chiffres ne partent plus (onglet *Logs* du service pour vérifier). Les emails en échec
+définitif sont gardés 7 jours (table `failed_jobs`) ; les renvoyer avec
+`php artisan queue:retry all` dans le terminal du conteneur `api`.
 
 Le volume `fichiers` (pièces KYC, CV) est conservé entre les déploiements : l'inclure dans
 les sauvegardes du VPS (*Volume Backups* dans Dokploy).
