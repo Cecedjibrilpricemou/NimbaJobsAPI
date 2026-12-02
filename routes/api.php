@@ -68,6 +68,8 @@ Route::get('offresafficher', [OffreController::class, 'toutesLesOffresPaginees']
 // Priorité 2 : pages publiques partageables (offre, entreprise)
 Route::get('public/offres/{id}', [OffreController::class, 'publique'])->whereNumber('id')->name('public.offres.show');
 Route::get('public/entreprises/{id}', [OffreController::class, 'entreprisePublique'])->whereNumber('id')->name('public.entreprises.show');
+// Inscription candidat : suggestions d'universités déjà saisies (saisie libre, toute l'Afrique)
+Route::get('public/etablissements', [ProfileController::class, 'suggestionsEtablissements'])->middleware('throttle:60,1')->name('public.etablissements');
 
 // Formulaire de contact : 5 / minute / IP (limiteur "contact", voir AppServiceProvider)
 Route::post('envoyer-message', [MessageController::class, 'store'])

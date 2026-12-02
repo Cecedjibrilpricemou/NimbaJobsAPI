@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Log;
 use App\Services\OtpConnexionService;
 use App\Services\NotificationEntreprise;
 use App\Support\Kyc;
+use App\Support\ProfilCandidat;
 use Illuminate\Validation\Rule;
 
 class AuthController extends Controller
@@ -49,7 +50,7 @@ class AuthController extends Controller
     // Récupère les utilisateurs avec le rôle "etudiant" et leurs profils associés
     // Lot 4 : + filière, niveau, établissement et date d'inscription (écran admin)
     $etudiants = User::where('role', 'etudiant')
-        ->with(['profile:id,user_id,nom,prenom,filiere,niveau_etude,etablissement,telephone'])
+        ->with(['profile:id,user_id,type_profil,pays,nom,prenom,filiere,faculte,niveau_etude,etablissement,domaine,annee_diplome,poste,experience,telephone'])
         // select() AVANT withCount() : dans l'autre ordre, select() écrase la
         // colonne "candidatures_count" ajoutée par withCount() (toujours 0).
         ->select('id', 'email', 'role', 'created_at')
@@ -89,16 +90,20 @@ class AuthController extends Controller
     public function registerEtudiant(Request $request)
     {
         // 1. Validation des données de l'étudiant
+        // Étudiant, jeune diplômé ou professionnel : chacun renseigne dès
+        // l'inscription les informations propres à son profil.
+        $type = in_array($request->input('type_profil'), Profile::TYPES, true) ? $request->input('type_profil') : 'etudiant';
         $validator = Validator::make($request->all(), [
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:8',
-            // Priorité 2 : étudiant, jeune diplômé ou professionnel
-            'type_profil' => 'sometimes|in:etudiant,diplome,professionnel',
+            'type_profil' => ['required', Rule::in(Profile::TYPES)],
+            ...ProfilCandidat::regles($type, true),
         ], [
-            // Vos messages d'erreur personnalisés
             'email.required' => 'L\'email est obligatoire.',
             'email.unique' => 'L\'email existe déjà.',
             'password.required' => 'Le mot de passe est obligatoire.',
+            'type_profil.required' => 'Indiquez votre profil.',
+            ...ProfilCandidat::messages(),
         ]);
     
         if ($validator->fails()) {
@@ -114,10 +119,11 @@ class AuthController extends Controller
                 'role' => 'etudiant',
             ]);
 
-            // 3. Création du profil Etudiant vide, lié à l'utilisateur
+            // 3. Profil créé avec les informations propres au type choisi
+            // (identité, téléphone, CV… sont complétés ensuite dans "Mon profil")
             Profile::create([
+                ...collect($validator->validated())->except(['email', 'password'])->all(),
                 'user_id' => $user->id,
-                'type_profil' => $request->input('type_profil', 'etudiant'),
             ]);
             
             // Valide la transaction si tout a réussi

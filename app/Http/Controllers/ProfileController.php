@@ -9,29 +9,25 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use App\Support\ProfilCandidat;
 
 class ProfileController extends Controller
 {
     private const DISQUE_CV = 'local';
 
     /**
-     * Priorité 2 — règles des champs du profil enrichi.
-     * Le parcours scolaire (niveau, filière, établissement) n'est exigé
-     * que pour les étudiants et jeunes diplômés : un professionnel en
-     * recherche d'emploi n'en a pas forcément.
+     * Règles du profil : identité et coordonnées (communes à tous), puis
+     * informations propres au type (voir App\Support\ProfilCandidat).
+     * $creation : profil complété pour la première fois -> tout est exigé.
      */
-    private function reglesProfil(bool $creation): array
+    private function reglesProfil(bool $creation, string $type, bool $typeChange = false): array
     {
         $req = $creation ? 'required' : 'sometimes';
-        $scolaire = $creation ? 'required_unless:type_profil,professionnel|nullable' : 'sometimes|nullable';
 
         return [
             'type_profil'   => ['sometimes', Rule::in(Profile::TYPES)],
             'nom'           => "$req|string|max:255",
             'prenom'        => "$req|string|max:255",
-            'niveau_etude'  => "$scolaire|string|max:255",
-            'filiere'       => "$scolaire|string|max:255",
-            'etablissement' => "$scolaire|string|max:255",
             'sexe'          => "$req|string|max:255",
             'age'           => "$req|integer|min:14|max:100",
             'telephone'     => [$req, 'string', 'max:20', 'regex:/^\\+?[0-9 ]{8,20}$/'],
@@ -40,7 +36,58 @@ class ProfileController extends Controller
             'competences.*' => 'nullable|string|max:40', // les cases vides sont ignorées au nettoyage
             'disponibilite' => 'sometimes|nullable|string|max:100',
             'presentation'  => 'sometimes|nullable|string|max:1500',
+            // Un changement de type exige les informations du nouveau type
+            ...ProfilCandidat::regles($type, $creation || $typeChange),
         ];
+    }
+
+    /** Valide la requête selon le type (envoyé, ou celui du profil existant). */
+    private function valider(Request $request, ?Profile $profil, bool $creation)
+    {
+        $actuel = $profil?->type_profil ?? 'etudiant';
+        $type = in_array($request->input('type_profil'), Profile::TYPES, true) ? $request->input('type_profil') : $actuel;
+        $regles = $this->reglesProfil($creation, $type, $type !== $actuel);
+        // Changement de type : le pays déjà renseigné n'a pas à être renvoyé
+        if (!$creation && $profil?->pays) {
+            $regles['pays'] = ['sometimes', 'required', 'string', Rule::in(ProfilCandidat::PAYS)];
+        }
+        $validator = Validator::make($request->all(), $regles, ProfilCandidat::messages());
+        return [$validator, $type];
+    }
+
+    /** Données à enregistrer : champs validés, et champs d'un autre type vidés. */
+    private function donnees(array $valides, string $type): array
+    {
+        $donnees = $this->nettoyerCompetences($valides);
+        foreach (ProfilCandidat::champsHorsType($type) as $champ) {
+            $donnees[$champ] = null;
+        }
+        return $donnees;
+    }
+
+    /**
+     * Suggestions d'universités et d'écoles déjà saisies par les membres
+     * (plateforme panafricaine : pas de liste figée). Public, limité.
+     */
+    public function suggestionsEtablissements(Request $request)
+    {
+        $donnees = $request->validate([
+            'q' => 'required|string|min:2|max:60',
+            'pays' => ['nullable', 'string', Rule::in(ProfilCandidat::PAYS)],
+        ]);
+        $terme = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim($donnees['q'])) . '%';
+
+        $noms = Profile::query()
+            ->whereNotNull('etablissement')
+            ->where('etablissement', 'ilike', $terme)
+            ->when($donnees['pays'] ?? null, fn ($q, $pays) => $q->where('pays', $pays))
+            ->selectRaw('etablissement, count(*) as nb')
+            ->groupBy('etablissement')
+            ->orderByDesc('nb')
+            ->limit(8)
+            ->pluck('etablissement');
+
+        return response()->json(['etablissements' => $noms]);
     }
 
     /** Nettoie la liste des compétences (espaces, doublons, vides). */
@@ -91,16 +138,16 @@ class ProfileController extends Controller
             return response()->json(['message' => 'Vous avez déjà un profil.'], 409);
         }
 
-        $validator = Validator::make($request->all(), $this->reglesProfil(true));
+        [$validator, $type] = $this->valider($request, $existant, true);
 
         if ($validator->fails()) {
             return response()->json(['erreurs' => $validator->errors()], 422);
         }
 
-        // Création du profil (ou complétion du profil vide créé à l'inscription)
+        // Création du profil (ou complétion du profil créé à l'inscription)
         $profile = Profile::updateOrCreate(
             ['user_id' => $user->id],
-            $this->nettoyerCompetences($validator->validated())
+            $this->donnees($validator->validated(), $type)
         );
 
         return response()->json(['message' => 'Profil créé avec succès.', 'profile' => $profile], 201);
@@ -139,13 +186,13 @@ class ProfileController extends Controller
             return response()->json(['message' => 'Vous n\'avez pas encore de profil.'], 404);
         }
 
-        $validator = Validator::make($request->all(), $this->reglesProfil(false));
+        [$validator, $type] = $this->valider($request, $profile, false);
 
         if ($validator->fails()) {
             return response()->json(['erreurs' => $validator->errors()], 422);
         }
 
-        $profile->update($this->nettoyerCompetences($validator->validated()));
+        $profile->update($this->donnees($validator->validated(), $type));
 
         return response()->json(['message' => 'Profil mis à jour avec succès.', 'profile' => $profile], 200);
     }
