@@ -122,6 +122,28 @@ Ajouter le domaine dans Brevo (*Senders, Domains*) et créer chez le registrar l
 enregistrements **SPF**, **DKIM** et **DMARC** indiqués par Brevo. Sans cela, les emails
 (codes à 6 chiffres) risquent de tomber en spam.
 
+## 10. Surveillance
+
+**Erreurs (Sentry)** — compte gratuit sur sentry.io, puis deux projets :
+- *Laravel* (API) : copier la clé (DSN) dans la variable `SENTRY_LARAVEL_DSN` du service API ;
+- *Angular* (front) : copier sa clé dans l'argument de construction `SENTRY_DSN` de
+  l'application front (*Advanced → Build-time Arguments*), puis redéployer.
+Sans clé, rien n'est envoyé (et le front ne télécharge même pas Sentry). Aucune donnée
+personnelle n'est transmise (pas d'IP, pas d'email, pas de contenu de formulaire).
+
+**Disponibilité (Uptime Kuma)** — *Create Service → Template → Uptime Kuma* dans Dokploy
+(domaine ex. `status.votre-domaine.com`), puis ajouter des sondes HTTP toutes les minutes :
+
+| Sonde | Adresse | Attendu |
+|---|---|---|
+| Site | `https://votre-domaine.com/` | 200 |
+| API (base + emails) | `https://votre-domaine.com/api/sante` | 200 (`503` si la base ne répond pas ou si des codes à 6 chiffres attendent depuis plus de 2 min : worker arrêté) |
+| Certificat HTTPS | sonde du site, option *expiration du certificat* | alerte 14 jours avant |
+
+Notifications : email, Telegram ou WhatsApp (via un service compatible) selon tes préférences.
+Idéalement, héberger Uptime Kuma **ailleurs** que sur le VPS surveillé (un petit second VPS
+ou un service externe), sinon une panne du VPS coupe aussi la surveillance.
+
 ## Retour arrière
 
 Dans Dokploy, onglet *Deployments* du service : redéployer une version précédente.

@@ -30,7 +30,11 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        // Surveillance des erreurs (Sentry) : rien n'est envoyé tant que
+        // SENTRY_LARAVEL_DSN est vide (voir config/sentry.php).
+        if (class_exists(\Sentry\Laravel\Integration::class)) {
+            \Sentry\Laravel\Integration::handles($exceptions);
+        }
     })->create();
 
 
