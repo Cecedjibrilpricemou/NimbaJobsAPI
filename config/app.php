@@ -60,6 +60,10 @@ return [
      */
     'front_url' => rtrim(env('FRONT_URL', 'http://localhost:4201'), '/'),
 
+    // Point 10 : compte administrateur créé au démarrage s'il n'existe pas (php artisan admin:assurer)
+    'admin_email' => env('ADMIN_EMAIL'),
+    'admin_password' => env('ADMIN_PASSWORD'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

@@ -22,6 +22,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Point 10 — préproduction : chaque email est redirigé vers l'équipe (MAIL_ALWAYS_TO)
+        if ($destinataire = config('mail.always_to')) {
+            \Illuminate\Support\Facades\Mail::alwaysTo($destinataire);
+        }
+
         /*
          * Limiteurs de requêtes NOMMÉS (utilisés dans routes/api.php via
          * "throttle:login", "throttle:inscription", "throttle:contact").

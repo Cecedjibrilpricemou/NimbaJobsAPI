@@ -29,9 +29,20 @@ Sur chaque pull request vers `main` et chaque push sur `main` :
 Le déploiement n'a lieu **que** sur un push sur `main`, si **toutes** les étapes sont
 vertes et si la variable `DEPLOY_ACTIVE` vaut `true`.
 
-## 2. Protéger `main` (dans chaque dépôt)
+## 2. Branches et environnements
 
-**Settings → Rules → Rulesets → New branch ruleset** : *Active*, cible *default branch*,
+| Branche | Environnement | Adresse |
+|---|---|---|
+| `develop` | **Préproduction** : chaque fusion y est testée d'abord | `https://preprod.votre-domaine.com` |
+| `main` | **Production** | `https://votre-domaine.com` |
+
+Cycle : branche de travail → PR vers `develop` (CI) → test sur la préproduction →
+PR de `develop` vers `main` (CI) → production. Créer `develop` une fois depuis `main` dans
+chaque dépôt (`git checkout main && git checkout -b develop && git push -u origin develop`).
+
+## 2 bis. Protéger `main` et `develop` (dans chaque dépôt)
+
+**Settings → Rules → Rulesets → New branch ruleset** : *Active*, cibles *default branch* et `develop`,
 cocher *Restrict deletions*, *Block force pushes*, *Require a pull request before merging*,
 *Require status checks to pass* (ajouter toutes les étapes ci-dessus, visibles après une
 première exécution) et *Require branches to be up to date*. Liste de contournement vide.
@@ -66,9 +77,13 @@ première exécution) et *Require branches to be up to date*. Liste de contourne
 - *Domains* : service **api**, hôte `votre-domaine.com`, **chemin `/api`** (sans retirer le
   préfixe : les routes Laravel commencent par `/api`), port **8080**, HTTPS activé.
 - Déployer une première fois à la main (*Deploy*). Les migrations s'exécutent au démarrage.
-- Créer l'administrateur : onglet *Terminal* (ou *Docker → Terminal*) du conteneur `api`,
-  avec `ADMIN_EMAIL` et `ADMIN_PASSWORD` renseignés dans l'environnement :
-  `php artisan db:seed --class=AdminSeeder --force`
+- **Administrateur** : renseigner `ADMIN_EMAIL` (adresse réelle : le code de connexion y
+  est envoyé) et `ADMIN_PASSWORD` (12 caractères minimum). À **chaque démarrage**, l'API
+  crée ce compte s'il n'existe pas (`php artisan admin:assurer`, lancé par
+  `deploy/entrypoint.d/60-admin.sh` après les migrations) ; un admin existant n'est jamais
+  modifié. Le message apparaît dans l'onglet *Logs* du service `api`. Pour réinitialiser
+  le mot de passe : onglet *Terminal* du conteneur `api`,
+  `php artisan db:seed --class=AdminSeeder --force` (reprend `ADMIN_PASSWORD`).
 - Vérifier : `https://votre-domaine.com/api/offre` répond.
 
 Le service `worker` envoie les emails en arrière-plan : s'il est arrêté, les codes à
@@ -117,13 +132,44 @@ Les offres expirées sont retirées du plan du site et marquées « ne pas index
 | `DOKPLOY_API_KEY` | les deux | la clé API |
 | `DOKPLOY_API_COMPOSE_ID` | API | `composeId` du service API |
 | `DOKPLOY_FRONT_APPLICATION_ID` | Front | `applicationId` du front |
+| `DOKPLOY_PREPROD_API_COMPOSE_ID` | API | `composeId` du service `api-preprod` (voir 7 bis) |
+| `DOKPLOY_PREPROD_FRONT_APPLICATION_ID` | Front | `applicationId` de `front-preprod` |
 
 | Variable | Valeur |
 |---|---|
-| `DEPLOY_ACTIVE` | `true` (tant qu'elle est absente, rien n'est déployé) |
+| `DEPLOY_ACTIVE` | `true` (tant qu'elle est absente, rien n'est déployé en production) |
+| `DEPLOY_PREPROD_ACTIVE` | `true` pour déployer la préproduction à chaque push sur `develop` |
 
 4. *Settings → Environments → production* : on peut exiger une validation manuelle
    avant chaque déploiement (*Required reviewers*).
+
+## 7 bis. Préproduction
+
+Même VPS, mêmes images, **tout séparé** : base, secrets, domaine, emails.
+
+1. **DNS** : enregistrement `preprod` vers l'IP du VPS (type A, chez Hostinger).
+2. **Base** : *Create Service → Database → PostgreSQL* `gestion-stage-preprod` (sauvegardes
+   facultatives : données de test).
+3. **API** : *Create Service → Compose* `api-preprod`, dépôt `GestionStage-api`, branche
+   **`develop`**, fichier `docker-compose.prod.yml`, *Auto Deploy* désactivé.
+   *Environment* : coller `deploy/.env.preproduction.example` et le compléter :
+   - `APP_KEY` et `JWT_SECRET` **différents** de la production ;
+   - `API_ALIAS=gestionstage-api-preprod` (sinon les deux API partagent le même nom réseau) ;
+   - `MAIL_ALWAYS_TO` : adresse de l'équipe, qui reçoit **tous** les emails de la préprod
+     (codes de connexion compris) : aucun vrai utilisateur n'est jamais contacté ;
+   - `ADMIN_EMAIL` / `ADMIN_PASSWORD` : l'admin de préprod est créé au démarrage.
+   *Domains* : `preprod.votre-domaine.com`, chemin `/api`, port 8080, HTTPS.
+4. **Front** : *Create Service → Application* `front-preprod`, dépôt `GestionStage`,
+   branche **`develop`**, *Dockerfile*. *Environment* :
+   `SITE_URL=https://preprod.votre-domaine.com`, `API_INTERNE=http://gestionstage-api-preprod:8080`,
+   `INDEXATION=non` (robots exclus et en-tête `noindex` : la préprod n'apparaît jamais dans
+   Google). *Domains* : `preprod.votre-domaine.com`, chemin `/`, port 8080, HTTPS.
+5. **CI** : dans chaque dépôt, secrets `DOKPLOY_PREPROD_API_COMPOSE_ID` (API) et
+   `DOKPLOY_PREPROD_FRONT_APPLICATION_ID` (front), variable `DEPLOY_PREPROD_ACTIVE=true`.
+   Chaque push sur `develop` redéploie alors la préproduction si toutes les vérifications passent.
+
+Un bandeau orange « Préproduction » s'affiche en haut de chaque page (l'API répond
+`APP_ENV=staging`) : impossible de la confondre avec la production.
 
 ## 8. SonarQube (facultatif mais recommandé)
 

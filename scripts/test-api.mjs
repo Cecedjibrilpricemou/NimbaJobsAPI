@@ -34,6 +34,8 @@ async function call(method, path, { token, body } = {}) {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
+    // Une requête sans réponse (serveur de dev bloqué) échoue au lieu de figer les tests
+    signal: AbortSignal.timeout(60000),
   });
   const text = await res.text();
   let json; try { json = JSON.parse(text); } catch { json = text; }
@@ -51,6 +53,7 @@ async function callForm(path, token, champs) {
     method: 'POST',
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
     body: fd,
+    signal: AbortSignal.timeout(60000),
   });
   const text = await res.text();
   let json; try { json = JSON.parse(text); } catch { json = text; }
@@ -684,6 +687,35 @@ console.log('--- Suivi des stages (convention, points d\'étape, évaluation, at
   const mesCand = await call('GET', '/mes-candidatures', { token: tEtu });
   const lien = JSON.stringify(mesCand.body).includes(`"stage":{"id":${sid}`);
   lien ? ok++ : ko++; console.log(`${lien ? '✅' : '❌'} La candidature acceptée mène au dossier de stage`);
+}
+
+console.log('--- Compte administrateur garanti au démarrage (admin:assurer)');
+{
+  const artisan = fileURLToPath(new URL('../artisan', import.meta.url));
+  const assurer = (email, password) => {
+    try {
+      return { code: 0, sortie: execFileSync(PHP, ['-d', 'error_reporting=24575', artisan, 'admin:assurer'], {
+        encoding: 'utf8', env: { ...process.env, ADMIN_EMAIL: email, ADMIN_PASSWORD: password } }) };
+    } catch (e) { return { code: e.status, sortie: `${e.stdout ?? ''}${e.stderr ?? ''}` }; }
+  };
+  const adminMail = `admin.assure.${t}@test.gn`;
+  const court = assurer(adminMail, 'court');
+  const r1 = court.code === 1 && court.sortie.includes('12 caractères');
+  r1 ? ok++ : ko++; console.log(`${r1 ? '✅' : '❌'} Mot de passe trop court -> refusé`);
+  const cree = assurer(adminMail, 'AdminPreprod!2026');
+  const r2 = cree.code === 0 && cree.sortie.includes('Administrateur créé');
+  r2 ? ok++ : ko++; console.log(`${r2 ? '✅' : '❌'} Admin absent -> créé (${cree.sortie.trim()})`);
+  const encore = assurer(adminMail, 'AutreMotDePasse!99');
+  const r3 = encore.code === 0 && encore.sortie.includes('présent');
+  r3 ? ok++ : ko++; console.log(`${r3 ? '✅' : '❌'} Admin existant -> laissé tel quel (mot de passe inchangé)`);
+  check('Le nouvel admin se connecte au back-office (code envoyé)', await call('POST', '/login', { body: { email: adminMail, password: 'AdminPreprod!2026', espace: 'admin' } }), 202);
+  check('Ancien mot de passe conservé : le second est refusé', await call('POST', '/login', { body: { email: adminMail, password: 'AutreMotDePasse!99', espace: 'admin' } }), 401);
+  const role = assurer(etu.email, 'AdminPreprod!2026');
+  const r4 = role.code === 1 && role.sortie.includes('rôle');
+  r4 ? ok++ : ko++; console.log(`${r4 ? '✅' : '❌'} Adresse déjà utilisée par un candidat -> refusée (pas de promotion silencieuse)`);
+  const params = await call('GET', '/parametres');
+  const envOk = typeof params.body?.environnement === 'string';
+  envOk ? ok++ : ko++; console.log(`${envOk ? '✅' : '❌'} Paramètres : environnement exposé au front (${params.body?.environnement})`);
 }
 
 console.log('--- Données personnelles : export et suppression du compte');

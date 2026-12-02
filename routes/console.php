@@ -38,3 +38,14 @@ Artisan::command('alertes:envoyer', function () {
     $this->info("{$n} alerte(s) mise(s) en file d'envoi.");
 })->purpose("Envoie aux candidats les nouvelles offres qui correspondent à leur profil");
 \Illuminate\Support\Facades\Schedule::command('alertes:envoyer')->dailyAt('07:15')->withoutOverlapping();
+
+/*
+ * Point 10 — compte administrateur garanti : lancé au démarrage du conteneur
+ * de l'API (deploy/entrypoint.d/60-admin.sh). Crée l'admin de ADMIN_EMAIL s'il
+ * n'existe pas ; ne touche jamais à un admin existant (sauf --reinitialiser).
+ */
+Artisan::command('admin:assurer {--reinitialiser : remplace le mot de passe par ADMIN_PASSWORD}', function () {
+    $r = \App\Services\CompteAdmin::assurer(config('app.admin_email'), config('app.admin_password'), (bool) $this->option('reinitialiser'));
+    $r['statut'] === 'erreur' ? $this->error($r['message']) : $this->info($r['message']);
+    return $r['statut'] === 'erreur' ? 1 : 0;
+})->purpose("Crée le compte administrateur s'il n'existe pas (ADMIN_EMAIL, ADMIN_PASSWORD)");

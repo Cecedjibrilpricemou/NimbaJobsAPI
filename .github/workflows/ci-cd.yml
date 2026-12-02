@@ -1,15 +1,21 @@
 # ---------------------------------------------------------------------------
 # CI/CD de l'API (Laravel)
 #
-# Sur chaque pull request vers main et chaque push sur main :
+# Deux environnements (point 10) :
+#   - develop -> PRÉPRODUCTION (preprod.votre-domaine.com) : on y teste chaque fusion
+#   - main    -> PRODUCTION
+#
+# Sur chaque pull request et chaque push vers develop ou main :
 #   1. qualite   : syntaxe PHP + dépendances vulnérables (composer audit)
 #   2. tests     : PostgreSQL 16 de test, migrations, API démarrée, 160+ tests
 #                  de bout en bout (scripts/test-api.mjs)
 #   3. securite  : Semgrep (failles dans le code) + Gitleaks (secrets commités)
 #   4. sonarqube : analyse et "quality gate" (si SONAR_TOKEN est configuré)
-# Puis, uniquement sur push sur main et si tout est vert :
-#   5. image     : l'image Docker de production se construit et démarre
-#   6. deploiement via l'API de Dokploy (si la variable DEPLOY_ACTIVE vaut "true")
+# Puis, uniquement sur push et si tout est vert :
+#   5. image     : l'image Docker se construit et démarre
+#   6. deploiement via l'API de Dokploy :
+#        develop -> préproduction (si la variable DEPLOY_PREPROD_ACTIVE vaut "true")
+#        main    -> production    (si la variable DEPLOY_ACTIVE vaut "true")
 #
 # Secrets à créer (Settings > Secrets and variables > Actions) : voir deploy/README.md
 # ---------------------------------------------------------------------------
@@ -17,9 +23,9 @@ name: CI/CD API
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   push:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
@@ -172,6 +178,18 @@ jobs:
             -e DB_CONNECTION=sqlite -e DB_DATABASE=/tmp/ci.sqlite -e AUTORUN_ENABLED=false -p 8080:8080 gestionstage-api:ci
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/up > /dev/null && exit 0; sleep 2; done
           docker logs api-ci; exit 1
+      - name: Au démarrage, migrations puis création de l'administrateur
+        run: |
+          docker run -d --name api-admin -e APP_KEY=base64:$(openssl rand -base64 32) -e APP_ENV=staging \
+            -e DB_CONNECTION=sqlite -e DB_DATABASE=/tmp/ci.sqlite -e AUTORUN_ENABLED=true \
+            -e SESSION_DRIVER=array -e CACHE_STORE=array -e QUEUE_CONNECTION=sync \
+            -e ADMIN_EMAIL=admin@ci.test -e ADMIN_PASSWORD=AdminDeLaCi2026 -p 8081:8080 gestionstage-api:ci
+          for i in $(seq 1 45); do docker logs api-admin 2>&1 | grep -q 'Administrateur créé' && break; sleep 2; done
+          docker logs api-admin 2>&1 | grep -q 'Administrateur créé' || { docker logs api-admin; exit 1; }
+          # Redémarrage : l'admin existant est conservé tel quel
+          docker restart api-admin
+          for i in $(seq 1 45); do docker logs --since 30s api-admin 2>&1 | grep -q 'Administrateur présent' && exit 0; sleep 2; done
+          docker logs api-admin; exit 1
 
   deploiement:
     name: Déploiement (Dokploy)
@@ -188,6 +206,28 @@ jobs:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
           COMPOSE_ID: ${{ secrets.DOKPLOY_API_COMPOSE_ID }}
+        run: |
+          code=$(curl -sS -o reponse.json -w '%{http_code}' -X POST "$DOKPLOY_URL/api/compose.deploy" \
+            -H "x-api-key: $DOKPLOY_API_KEY" -H "Content-Type: application/json" \
+            -d "{\"composeId\": \"$COMPOSE_ID\"}")
+          echo "Dokploy a répondu $code"
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ] || { cat reponse.json; exit 1; }
+
+  deploiement-preprod:
+    name: Déploiement préproduction (Dokploy)
+    runs-on: ubuntu-latest
+    needs: [tests, securite, sonarqube, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && vars.DEPLOY_PREPROD_ACTIVE == 'true'
+    environment: preproduction
+    concurrency:
+      group: deploiement-api-preprod
+      cancel-in-progress: false
+    steps:
+      - name: Déclencher le déploiement de la préproduction sur Dokploy
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          COMPOSE_ID: ${{ secrets.DOKPLOY_PREPROD_API_COMPOSE_ID }}
         run: |
           code=$(curl -sS -o reponse.json -w '%{http_code}' -X POST "$DOKPLOY_URL/api/compose.deploy" \
             -H "x-api-key: $DOKPLOY_API_KEY" -H "Content-Type: application/json" \
