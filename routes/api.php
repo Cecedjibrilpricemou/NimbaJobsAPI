@@ -98,6 +98,10 @@ Route::middleware('auth:api')->group(function () {
     Route::get('me', [AuthController::class, 'me'])->name('auth.me');
 
     // Changement de son propre mot de passe
+    // Données personnelles : conditions, export, suppression du compte
+    Route::post('compte/conditions', [\App\Http\Controllers\CompteController::class, 'accepterConditions'])->name('compte.conditions');
+    Route::get('compte/export', [\App\Http\Controllers\CompteController::class, 'exporter'])->middleware('throttle:compte')->name('compte.export');
+    Route::delete('compte', [\App\Http\Controllers\CompteController::class, 'supprimer'])->middleware('throttle:compte')->name('compte.supprimer');
     Route::post('utilisateur/changer-mot-de-passe', [UserController::class, 'changerMotDePasse'])->name('user.password');
 
     // Liste des candidatures : le contrôleur filtre selon le rôle

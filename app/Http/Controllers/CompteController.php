@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Candidature;
+use App\Services\SuppressionCompte;
+use App\Support\Conditions;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+
+/**
+ * Droits de l'utilisateur sur ses données :
+ *  - accepter la version en vigueur des conditions d'utilisation ;
+ *  - télécharger toutes ses données (fichier JSON) ;
+ *  - supprimer son compte (mot de passe demandé).
+ */
+class CompteController extends Controller
+{
+    /** Acceptation de la version en vigueur des conditions. */
+    public function accepterConditions(Request $request)
+    {
+        $request->validate(['cgu' => Conditions::REGLE], ['cgu.accepted' => Conditions::MESSAGE]);
+        $request->user()->forceFill(Conditions::acceptation())->save();
+
+        return response()->json(['message' => 'Merci, les conditions sont acceptées.', 'cgu_version' => Conditions::VERSION]);
+    }
+
+    /** Toutes les données du compte, dans un fichier JSON lisible. */
+    public function exporter(Request $request)
+    {
+        $user = $request->user()->load(['profile', 'entreprise.offres', 'entreprise.documents', 'entreprise.historique']);
+
+        $donnees = [
+            'export' => ['plateforme' => config('app.name'), 'genere_le' => now()->toIso8601String()],
+            'compte' => [
+                'email' => $user->email,
+                'role' => $user->role,
+                'inscrit_le' => $user->created_at?->toIso8601String(),
+                'email_verifie_le' => $user->email_verified_at?->toIso8601String(),
+                'conditions_acceptees' => ['version' => $user->cgu_version, 'le' => $user->cgu_acceptees_le?->toIso8601String()],
+            ],
+        ];
+
+        if ($user->profile) {
+            $donnees['profil'] = collect($user->profile->toArray())
+                ->except(['id', 'user_id', 'cv'])->all();
+        }
+
+        if ($user->role === 'etudiant') {
+            $donnees['candidatures'] = Candidature::with('offre:id,titre,entreprise_id', 'offre.entreprise:id,nom_entreprise')
+                ->where('user_id', $user->id)->latest()->get()
+                ->map(fn ($c) => [
+                    'offre' => $c->offre?->titre,
+                    'entreprise' => $c->offre?->entreprise?->nom_entreprise,
+                    'statut' => $c->status,
+                    'envoyee_le' => $c->created_at?->toIso8601String(),
+                    'lettre_motivation' => $c->lettre_motivation,
+                    'message_entreprise' => $c->message_entreprise,
+                    'cv_joint' => (bool) $c->cv,
+                ])->all();
+        }
+
+        if ($user->entreprise) {
+            $e = $user->entreprise;
+            $donnees['entreprise'] = collect($e->toArray())
+                ->except(['id', 'user_id', 'offres', 'documents', 'historique', 'decide_par'])->all();
+            $donnees['offres'] = $e->offres->map(fn ($o) => collect($o->toArray())->except(['entreprise_id'])->all())->all();
+            $donnees['pieces_kyc'] = $e->documents->map(fn ($d) => [
+                'type' => $d->type, 'fichier' => $d->nom_original, 'statut' => $d->statut,
+                'commentaire' => $d->commentaire, 'deposee_le' => $d->created_at?->toIso8601String(),
+            ])->all();
+            $donnees['historique_kyc'] = $e->historique->map(fn ($h) => [
+                'action' => $h->action, 'details' => $h->details, 'le' => $h->created_at?->toIso8601String(),
+            ])->all();
+        }
+
+        return response()->json($donnees, 200, [
+            'Content-Disposition' => 'attachment; filename="mes-donnees-' . now()->format('Y-m-d') . '.json"',
+            'Cache-Control' => 'no-store',
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /** Suppression définitive du compte par son titulaire. */
+    public function supprimer(Request $request)
+    {
+        $user = $request->user();
+        $request->validate(['password' => 'required|string'], ['password.required' => 'Saisissez votre mot de passe pour confirmer.']);
+
+        if ($user->role === 'admin') {
+            return response()->json(['message' => "Un compte administrateur ne peut pas être supprimé depuis cet écran."], 422);
+        }
+        if (!Hash::check($request->input('password'), $user->password)) {
+            return response()->json(['message' => 'Mot de passe incorrect.', 'errors' => ['password' => ['Mot de passe incorrect.']]], 422);
+        }
+
+        Auth::logout();
+        SuppressionCompte::supprimer($user);
+
+        return response()->json(['message' => 'Votre compte et vos données ont été supprimés.']);
+    }
+}

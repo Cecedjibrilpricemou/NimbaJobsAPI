@@ -59,6 +59,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('inscription', fn (Request $request) =>
             Limit::perMinute(10)->by('inscription:' . $request->ip()));
 
+        // Données personnelles (export, suppression du compte) : 5 / minute par compte
+        RateLimiter::for('compte', fn (Request $request) =>
+            Limit::perMinute(5)->by('compte:' . ($request->user()?->id ?? $request->ip())));
+
         // Formulaire de contact de l'accueil : 5 messages / minute par IP
         RateLimiter::for('contact', fn (Request $request) =>
             Limit::perMinute(5)->by('contact:' . $request->ip()));

@@ -98,12 +98,12 @@ async function connecter(label, identifiants) {
 
 const t = Date.now();
 const etu = {
-  email: `etudiant.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'etudiant', pays: 'Sénégal',
+  email: `etudiant.${t}@test.gn`, password: 'MotDePasse123', cgu: true, type_profil: 'etudiant', pays: 'Sénégal',
   prenom: 'Aïssata', nom: 'Camara', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+221 77 000 00 00',
   etablissement: `Université Cheikh Anta Diop ${t}`, faculte: 'Faculté des sciences', filiere: 'Informatique', niveau_etude: 'Master 1',
 };
 const ent = {
-  email: `entreprise.${t}@test.gn`, password: 'MotDePasse123',
+  email: `entreprise.${t}@test.gn`, password: 'MotDePasse123', cgu: true,
   nom_entreprise: `Entreprise Test ${t}`, contact: `+224 6${String(t).slice(-8)}`,
   secteur_activite: 'Informatique', localisation: 'Kaloum', adresse_siege: 'Rue KA-020, Kaloum, Conakry',
   forme_juridique: 'sarl', rccm: `GN.TCC.2026.B.${String(t).slice(-5)}`, nif: `NIF${String(t).slice(-9)}`,
@@ -120,18 +120,18 @@ check('Supprimer un user SANS token -> refusé', await call('DELETE', '/users/1'
 console.log('--- Étudiant');
 console.log('--- Inscription candidat : informations selon le profil');
 // (limite : 10 inscriptions / minute par IP -> plusieurs erreurs contrôlées par appel)
-const refus = check('Étudiant : sans université, niveau de diplômé, pays inconnu -> refusé', await call('POST', '/register/etudiant', {
-  body: { ...etu, etablissement: '', niveau_etude: 'Licence', pays: 'Atlantide' } }), 400);
-const troisErreurs = ['etablissement', 'niveau_etude', 'pays'].every((c) => refus.body?.[c]);
-troisErreurs ? ok++ : ko++; console.log(`${troisErreurs ? '✅' : '❌'} Les trois erreurs sont signalées`);
-const dipl = { email: `diplome.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'diplome', pays: "Côte d'Ivoire", prenom: 'Aïssata', nom: 'Camara', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+221 77 000 00 00',
+const refus = check('Étudiant : sans conditions acceptées, sans université, niveau de diplômé, pays inconnu -> refusé', await call('POST', '/register/etudiant', {
+  body: { ...etu, cgu: false, etablissement: '', niveau_etude: 'Licence', pays: 'Atlantide' } }), 400);
+const troisErreurs = ['cgu', 'etablissement', 'niveau_etude', 'pays'].every((c) => refus.body?.[c]);
+troisErreurs ? ok++ : ko++; console.log(`${troisErreurs ? '✅' : '❌'} Les quatre erreurs sont signalées (dont les conditions)`);
+const dipl = { email: `diplome.${t}@test.gn`, password: 'MotDePasse123', cgu: true, type_profil: 'diplome', pays: "Côte d'Ivoire", prenom: 'Aïssata', nom: 'Camara', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+221 77 000 00 00',
   niveau_etude: 'Master', domaine: 'Finance et comptabilité', annee_diplome: new Date().getFullYear() - 1 };
 const refus2 = check('Diplômé : année future, moins de 15 ans, sans prénom -> refusé', await call('POST', '/register/etudiant', {
   body: { ...dipl, annee_diplome: new Date().getFullYear() + 1, date_naissance: `${new Date().getFullYear() - 10}-01-01`, prenom: '' } }), 400);
 const erreurs2 = ['annee_diplome', 'date_naissance', 'prenom'].every((c) => refus2.body?.[c]);
 erreurs2 ? ok++ : ko++; console.log(`${erreurs2 ? '✅' : '❌'} Année, âge minimum et prénom contrôlés`);
 check('Inscription jeune diplômé (établissement facultatif)', await call('POST', '/register/etudiant', { body: dipl }), 201);
-const pro = { email: `pro.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'professionnel', pays: 'Cameroun', prenom: 'Aïssata', nom: 'Camara', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+221 77 000 00 00',
+const pro = { email: `pro.${t}@test.gn`, password: 'MotDePasse123', cgu: true, type_profil: 'professionnel', pays: 'Cameroun', prenom: 'Aïssata', nom: 'Camara', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+221 77 000 00 00',
   domaine: 'Informatique', poste: 'Développeur full stack', experience: '3-5' };
 check('Inscription professionnel', await call('POST', '/register/etudiant', { body: pro }), 201);
 check('Inscription étudiant', await call('POST', '/register/etudiant', { body: etu }), 201);
@@ -178,6 +178,10 @@ check('Étudiant -> /pro/dossier refusé', await call('GET', '/pro/dossier', { t
 
 console.log('--- Admin : examen KYC');
 const logAdm = await connecter('Connexion admin (back-office)', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, espace: 'admin' });
+// Compte créé sans passer par l'inscription : conditions à accepter à la connexion
+logAdm.body?.cgu_a_accepter === true ? ok++ : ko++; console.log(`${logAdm.body?.cgu_a_accepter === true ? '✅' : '❌'} Conditions à accepter signalées à la connexion`);
+check('Accepter les conditions sans cocher -> refusé', await call('POST', '/compte/conditions', { token: logAdm.body.access_token, body: { cgu: false } }), 422);
+check('Accepter les conditions', await call('POST', '/compte/conditions', { token: logAdm.body.access_token, body: { cgu: true } }), 200);
 const tAdm = logAdm.body.access_token;
 const liste = check('Admin -> liste des entreprises', await call('GET', '/entrepriseliste', { token: tAdm }), 200);
 const userEnt = liste.body.liste_des_entreprises?.find((u) => u.email === ent.email);
@@ -443,6 +447,23 @@ if (reinit.body?.espace === 'pro') { ok++; console.log('✅ Retour vers le porta
 check('Jeton réutilisé -> 410', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: 'Autre-mdp-2026', password_confirmation: 'Autre-mdp-2026' } }), 410);
 check('Ancien mot de passe refusé', await call('POST', '/login', { body: { ...ent, espace: 'pro' } }), 401);
 check('Nouveau mot de passe accepté (code envoyé)', await call('POST', '/login', { body: { email: ent.email, password: nouveau, espace: 'pro' } }), 202);
+
+console.log('--- Données personnelles : export et suppression du compte');
+const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);
+const expOk = expEtu.body?.compte?.email === etu.email && expEtu.body?.compte?.conditions_acceptees?.version
+  && Array.isArray(expEtu.body?.candidatures) && expEtu.body?.profil && !('cv' in expEtu.body.profil);
+expOk ? ok++ : ko++; console.log(`${expOk ? '✅' : '❌'} Export complet (compte, conditions, profil, candidatures, sans chemin de fichier)`);
+const expEnt = check('Entreprise -> télécharger ses données', await call('GET', '/compte/export', { token: tEnt }), 200);
+const expEntOk = expEnt.body?.entreprise?.rccm && Array.isArray(expEnt.body?.pieces_kyc) && Array.isArray(expEnt.body?.offres);
+expEntOk ? ok++ : ko++; console.log(`${expEntOk ? '✅' : '❌'} Export entreprise (informations, offres, pièces KYC)`);
+check('Export sans connexion -> refusé', await call('GET', '/compte/export'), 401);
+const logPro = await connecter('Connexion du professionnel (compte à supprimer)', { email: pro.email, password: pro.password });
+const tPro = logPro.body.access_token;
+logPro.body?.cgu_a_accepter === false ? ok++ : ko++; console.log(`${logPro.body?.cgu_a_accepter === false ? '✅' : '❌'} Conditions déjà acceptées à l'inscription`);
+check('Supprimer son compte : mauvais mot de passe -> refusé', await call('DELETE', '/compte', { token: tPro, body: { password: 'faux' } }), 422);
+check('Admin -> supprimer son propre compte ici -> refusé', await call('DELETE', '/compte', { token: tAdm, body: { password: ADMIN_PASSWORD } }), 422);
+check('Supprimer son compte', await call('DELETE', '/compte', { token: tPro, body: { password: pro.password } }), 200);
+check('Compte supprimé : connexion impossible', await call('POST', '/login', { body: { email: pro.email, password: pro.password } }), 401);
 
 console.log('--- Nettoyage (suppression des comptes de test par l\'admin)');
 const me = await call('GET', '/me', { token: tEtu });
