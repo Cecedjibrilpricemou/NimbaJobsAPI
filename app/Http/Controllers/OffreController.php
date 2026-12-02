@@ -40,7 +40,10 @@ public function index()
     // Lot 2 : le statut est recalculé en mémoire (rafraichirStatut) et n'est
     // plus ENREGISTRÉ à chaque lecture (avant : 1 UPDATE par offre affichée).
     // On ne charge que les champs utiles de l'entreprise (pas user_id, statut...).
+    // Seulement les entreprises validées : une entreprise refusée ou suspendue
+    // après l'examen KYC ne doit plus apparaître (avant : toutes les offres).
     $offres = Offre::with('entreprise:id,nom_entreprise,secteur_activite,localisation,logo')
+        ->whereHas('entreprise', fn ($q) => $q->where('statut', 'valider'))
         ->latest()
         ->get();
 
@@ -76,7 +79,7 @@ public function index()
             'description' => 'required|string',
             'duree' => 'required|string|max:10', 
             'location' => 'required|string|max:255',
-            'salaire' => 'nullable|numeric|min:0|max:9999999999', // en GNF : 1 500 000 est courant (lot 4, avant max 999 999)
+            'salaire' => 'nullable|numeric|min:0|max:9999999999', // montants élevés courants (GNF, XOF…)
         // Priorité 2 : type d'offre, domaine et niveau requis
         'type' => 'sometimes|in:stage,emploi,alternance,freelance',
         'domaine' => 'nullable|string|max:100',
@@ -123,11 +126,11 @@ public function index()
     }
 
     $validatedData = $request->validate([
+        ...Offre::reglesLieu(),
         'titre' => 'required|string|max:255',
         'description' => 'required|string',
         'duree' => 'required|string|max:10',
-        'location' => 'required|string|max:255',
-        'salaire' => 'nullable|numeric|min:0|max:9999999999', // en GNF : 1 500 000 est courant (lot 4, avant max 999 999)
+        'salaire' => 'nullable|numeric|min:0|max:9999999999', // montants élevés courants (GNF, XOF…)
         // Priorité 2 : type d'offre, domaine et niveau requis
         'type' => 'sometimes|in:stage,emploi,alternance,freelance',
         'domaine' => 'nullable|string|max:100',
@@ -148,7 +151,10 @@ public function index()
     $offre = Offre::create([
         'titre' => $validatedData['titre'],
         'description' => $validatedData['description'],
-        'location' => $validatedData['location'],
+        'location' => $validatedData['location'] ?? null,
+        'pays' => $validatedData['pays'],
+        'mode_travail' => $validatedData['mode_travail'],
+        'devise' => $validatedData['devise'] ?? null,
         'duree' => $validatedData['duree'],
         // "?? null" : le salaire est facultatif (nullable) ; sans ça, une offre
         // créée sans salaire provoquait une erreur 500 "Undefined array key".
@@ -251,11 +257,11 @@ public function index()
         if ($user->role === 'admin' || ($user->role === 'entreprise' && $user->entreprise && (int) $offre->entreprise_id === (int) $user->entreprise->id)) {
 
             $validatedData = $request->validate([
+                ...Offre::reglesLieu(),
                 'titre' => 'required|string|max:255',
                 'description' => 'required|string',
-                'location' => 'required|string|max:255',
                 'duree' => 'required|string|max:10',
-                'salaire' => 'nullable|numeric|min:0|max:9999999999', // en GNF : 1 500 000 est courant (lot 4, avant max 999 999)
+                'salaire' => 'nullable|numeric|min:0|max:9999999999', // montants élevés courants (GNF, XOF…)
         // Priorité 2 : type d'offre, domaine et niveau requis
         'type' => 'sometimes|in:stage,emploi,alternance,freelance',
         'domaine' => 'nullable|string|max:100',
