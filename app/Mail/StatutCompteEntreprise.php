@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -15,9 +16,12 @@ use Illuminate\Queue\SerializesModels;
  *  - "a_completer" : compléments demandés, avec la liste des pièces à corriger ;
  *  - "annuler"  : demande refusée, avec le motif éventuel de l'admin.
  */
-class StatutCompteEntreprise extends Mailable
+class StatutCompteEntreprise extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
+
+    /** Envoi en arrière-plan (file "default"), nouvelles tentatives si Brevo ne répond pas */
+    public int $tries = 3;
 
     public function __construct(
         public string $statut,

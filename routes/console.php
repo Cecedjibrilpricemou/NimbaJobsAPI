@@ -28,3 +28,6 @@ Artisan::command('kyc:purger {--jours=90}', function () {
 })->purpose("Supprime les pièces KYC des entreprises refusées depuis plus de 90 jours");
 
 \Illuminate\Support\Facades\Schedule::command('kyc:purger')->dailyAt('03:15');
+
+// Emails en échec définitif : conservés 7 jours pour diagnostic, puis supprimés
+\Illuminate\Support\Facades\Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:30');
