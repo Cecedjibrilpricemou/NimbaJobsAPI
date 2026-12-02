@@ -74,6 +74,9 @@ Route::get('offresafficher', [OffreController::class, 'toutesLesOffresPaginees']
 // Priorité 2 : pages publiques partageables (offre, entreprise)
 Route::get('public/offres/{id}', [OffreController::class, 'publique'])->whereNumber('id')->name('public.offres.show');
 Route::get('public/entreprises/{id}', [OffreController::class, 'entreprisePublique'])->whereNumber('id')->name('public.entreprises.show');
+// Point 5 : vérification publique d'une attestation de stage (code imprimé sur le PDF)
+Route::get('public/attestations/{code}', [\App\Http\Controllers\StageController::class, 'verifier'])
+    ->where('code', '[A-Za-z0-9-]{12,16}')->middleware('throttle:30,1')->name('public.attestations');
 // Inscription candidat : suggestions d'universités déjà saisies (saisie libre, toute l'Afrique)
 Route::get('public/etablissements', [ProfileController::class, 'suggestionsEtablissements'])->middleware('throttle:60,1')->name('public.etablissements');
 
@@ -107,6 +110,20 @@ Route::middleware('auth:api')->group(function () {
     Route::get('compte/export', [\App\Http\Controllers\CompteController::class, 'exporter'])->middleware('throttle:compte')->name('compte.export');
     Route::delete('compte', [\App\Http\Controllers\CompteController::class, 'supprimer'])->middleware('throttle:compte')->name('compte.supprimer');
     Route::post('utilisateur/changer-mot-de-passe', [UserController::class, 'changerMotDePasse'])->name('user.password');
+
+    // Point 5 : dossiers de stage (stagiaire et entreprise ; le contrôleur vérifie à qui appartient le dossier)
+    Route::controller(\App\Http\Controllers\StageController::class)->prefix('stages')->group(function () {
+        Route::get('/', 'index')->name('stages.index');
+        Route::get('{stage}', 'show')->whereNumber('stage')->name('stages.show');
+        Route::put('{stage}/convention', 'convention')->whereNumber('stage')->name('stages.convention');
+        Route::post('{stage}/convention/valider', 'valider')->whereNumber('stage')->name('stages.valider');
+        Route::get('{stage}/convention/pdf', 'conventionPdf')->whereNumber('stage')->middleware('throttle:cv-pdf')->name('stages.convention.pdf');
+        Route::post('{stage}/suivis', 'ajouterSuivi')->whereNumber('stage')->middleware('throttle:30,1')->name('stages.suivis');
+        Route::put('{stage}/suivis/{suivi}/commentaire', 'commenter')->whereNumber(['stage', 'suivi'])->name('stages.commentaire');
+        Route::post('{stage}/evaluation', 'evaluer')->whereNumber('stage')->name('stages.evaluation');
+        Route::get('{stage}/attestation/pdf', 'attestation')->whereNumber('stage')->middleware('throttle:cv-pdf')->name('stages.attestation.pdf');
+        Route::post('{stage}/annuler', 'annuler')->whereNumber('stage')->name('stages.annuler');
+    });
 
     // Liste des candidatures : le contrôleur filtre selon le rôle
     // (étudiant = les siennes, entreprise = celles de ses offres, admin = toutes)
