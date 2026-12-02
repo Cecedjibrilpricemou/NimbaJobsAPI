@@ -63,6 +63,8 @@ Route::middleware('throttle:otp')->group(function () {
 });
 
 // Offres affichées sur la page d'accueil (consultation libre)
+// Surveillance : base et file des emails (pour Uptime Kuma)
+Route::get('sante', \App\Http\Controllers\SanteController::class)->middleware('throttle:30,1')->name('sante');
 Route::get('offre', [OffreController::class, 'index'])->name('offres.index');
 Route::get('offresafficher', [OffreController::class, 'toutesLesOffresPaginees'])->name('offres.paginees');
 // Priorité 2 : pages publiques partageables (offre, entreprise)
