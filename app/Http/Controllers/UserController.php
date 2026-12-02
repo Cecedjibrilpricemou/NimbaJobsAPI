@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\User;
 use App\Models\Candidature;
 use App\Models\Entreprise;
+use App\Services\NotificationEntreprise;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -149,14 +150,19 @@ public function validerentreprise($id)
     $entreprise->statut = 'valider';
     $entreprise->save();
 
-    // 📤 Réponse JSON
+    // Email à l'entreprise avec le lien de connexion de l'espace professionnel
+    $emailEnvoye = NotificationEntreprise::envoyer($entreprise, 'valider');
+
     return response()->json([
-        'message' => 'Entreprise validée avec succès.',
+        'message' => $emailEnvoye
+            ? "Entreprise validée. Un email avec son lien de connexion lui a été envoyé."
+            : "Entreprise validée, mais l'email n'a pas pu être envoyé (voir le journal).",
+        'email_envoye' => $emailEnvoye,
         'entreprise' => $entreprise
     ], 200);
 }
     
-public function refuserentreprise($id)
+public function refuserentreprise(Request $request, $id)
 {
     $user = Auth::user(); //  Récupère l'utilisateur connecté
 
@@ -183,13 +189,20 @@ public function refuserentreprise($id)
         ], 409);
     }
 
+    // Motif facultatif, repris dans l'email envoyé à l'entreprise
+    $donnees = $request->validate(['motif' => 'nullable|string|max:1000']);
+
     // Mise à jour du statut
     $entreprise->statut = 'annuler';
     $entreprise->save();
 
-    // Réponse JSON
+    $emailEnvoye = NotificationEntreprise::envoyer($entreprise, 'annuler', $donnees['motif'] ?? null);
+
     return response()->json([
-        'message' => 'Entreprise annulée avec succès.',
+        'message' => $emailEnvoye
+            ? "Demande refusée. L'entreprise en a été informée par email."
+            : "Demande refusée, mais l'email n'a pas pu être envoyé (voir le journal).",
+        'email_envoye' => $emailEnvoye,
         'entreprise' => $entreprise
     ], 200);
 }

@@ -157,6 +157,11 @@ class MotDePasseOublieController extends Controller
         $demande->delete();
         OtpConnexion::where('user_id', $user->id)->delete();
 
-        return response()->json(['message' => 'Votre mot de passe a été modifié. Vous pouvez vous connecter.', 'email' => $user->email]);
+        return response()->json([
+            'message' => 'Votre mot de passe a été modifié. Vous pouvez vous connecter.',
+            'email'   => $user->email,
+            // Portail de connexion à rouvrir (candidat, pro ou admin)
+            'espace'  => AuthController::ESPACE_PAR_ROLE[$user->role] ?? 'candidat',
+        ]);
     }
 }

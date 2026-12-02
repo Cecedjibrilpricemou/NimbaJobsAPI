@@ -12,9 +12,13 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Services\OtpConnexionService;
+use App\Services\NotificationEntreprise;
 
 class AuthController extends Controller
 {
+    /** Portail de connexion de chaque rôle */
+    public const ESPACE_PAR_ROLE = ['etudiant' => 'candidat', 'entreprise' => 'pro', 'admin' => 'admin'];
+
     public function __construct(private OtpConnexionService $otp) {}
 
     // nombre d'offre
@@ -145,6 +149,22 @@ class AuthController extends Controller
         }
 
         $user = Auth::user();
+
+        // Trois portails distincts : chaque compte ne se connecte que depuis le sien
+        //   candidat -> /connexion | pro -> /pro/connexion | admin -> /back-office/connexion
+        $espace = in_array(request('espace'), ['candidat', 'pro', 'admin'], true) ? request('espace') : 'candidat';
+        $espaceDuCompte = self::ESPACE_PAR_ROLE[$user->role] ?? null;
+        if ($espaceDuCompte !== $espace) {
+            Auth::logout();
+            // Admin (ou portail admin) : réponse neutre, on ne révèle rien du back-office
+            if ($user->role === 'admin' || $espace === 'admin' || !$espaceDuCompte) {
+                return response()->json(['error' => 'Email ou mot de passe incorrect'], 401);
+            }
+            $message = $espaceDuCompte === 'pro'
+                ? "Ce compte est un compte entreprise : connectez-vous depuis l'espace professionnel."
+                : "Ce compte est un compte candidat : connectez-vous depuis la page de connexion candidat.";
+            return response()->json(['error' => $message, 'espace_attendu' => $espaceDuCompte], 403);
+        }
 
         // Une entreprise ne peut se connecter qu'une fois validée par l'admin.
         if ($user->role === 'entreprise') {
@@ -374,7 +394,7 @@ class AuthController extends Controller
             ]);
 
             // 3. Création du profil spécifique Entreprise
-            Entreprise::create([
+            $entreprise = Entreprise::create([
                 'user_id' => $user->id,
                 'description' => $request->description,
                 'contact' => $request->contact,
@@ -389,6 +409,9 @@ class AuthController extends Controller
             ]);
 
             DB::commit(); // Valide la transaction si tout a réussi
+
+            // Email "inscription reçue, vérification en cours"
+            NotificationEntreprise::envoyer($entreprise, 'en_cours');
 
             // SÉCURITÉ : on ne délivre PAS de token ici. Le compte doit d'abord
             // être validé par l'admin ; l'entreprise se connectera ensuite via /login.

@@ -6,19 +6,20 @@
  *
  * Le script crée des comptes de test uniques (horodatés), joue le parcours
  * étudiant -> entreprise -> admin, et vérifie les codes HTTP attendus.
- * Les identifiants admin sont lus dans .env (jamais affichés).
+ * L'admin utilisé est un compte jetable, créé puis supprimé par le script.
  */
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const API = process.env.API_URL ?? 'http://127.0.0.1:8000/api';
 
-// --- Lecture de ADMIN_EMAIL / ADMIN_PASSWORD depuis .env -------------------
-const env = Object.fromEntries(
-  readFileSync(new URL('../.env', import.meta.url), 'utf8')
-    .split(/\r?\n/)
-    .filter((l) => /^[A-Z_]+=/.test(l))
-    .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)])
-);
+// --- L'admin des tests est un compte JETABLE (scripts/admin-de-test.php) :
+//     on ne dépend pas du vrai compte administrateur.
+const PHP = process.env.PHP_BIN ?? 'C:\\php85\\php.exe';
+const adminDeTest = (action) => execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('./admin-de-test.php', import.meta.url)), action], { encoding: 'utf8' }).trim();
+const [ADMIN_EMAIL, ADMIN_PASSWORD] = adminDeTest('creer').split(' ');
+process.on('exit', () => { try { adminDeTest('supprimer'); } catch { /* déjà supprimé */ } });
 
 let ok = 0, ko = 0;
 
@@ -119,18 +120,29 @@ console.log('--- Entreprise (avant validation)');
 const regEnt = check('Inscription entreprise', await call('POST', '/register/entreprise', { body: ent }), 201);
 if (regEnt.body?.access_token) { ko++; console.log('❌ Un token a été délivré à une entreprise non validée'); }
 else { ok++; console.log('✅ Aucun token délivré avant validation'); }
-check('Connexion entreprise non validée -> bloquée', await call('POST', '/login', { body: ent }), 403);
+check('Connexion entreprise non validée -> bloquée', await call('POST', '/login', { body: { ...ent, espace: 'pro' } }), 403);
 
 console.log('--- Admin');
-const logAdm = await connecter('Connexion admin', { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD });
+const logAdm = await connecter('Connexion admin (back-office)', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, espace: 'admin' });
 const tAdm = logAdm.body.access_token;
 const liste = check('Admin -> liste des entreprises', await call('GET', '/entrepriseliste', { token: tAdm }), 200);
 const userEnt = liste.body.liste_des_entreprises?.find((u) => u.email === ent.email);
-check('Admin -> valider l\'entreprise', await call('PUT', `/validerentreprise/${userEnt?.id}`, { token: tAdm }), 200);
+const valid = check('Admin -> valider l\'entreprise', await call('PUT', `/validerentreprise/${userEnt?.id}`, { token: tAdm }), 200);
+if (valid.body?.email_envoye === true) { ok++; console.log('✅ Email de validation (avec lien de connexion pro) envoyé'); } else { ko++; console.log('❌ email_envoye =', valid.body?.email_envoye); }
 check('Admin -> fiche utilisateur', await call('GET', `/users/${userEnt?.id}`, { token: tAdm }), 200);
 
 console.log('--- Entreprise validée');
-const logEnt = await connecter('Connexion entreprise validée', ent);
+const logEnt = await connecter('Connexion entreprise validée (espace pro)', { ...ent, espace: 'pro' });
+
+console.log('--- Portails de connexion (candidat / pro / back-office)');
+const mauvaisPortail = check('Entreprise sur le portail candidat -> refusée', await call('POST', '/login', { body: ent }), 403);
+if (mauvaisPortail.body?.espace_attendu === 'pro' && !mauvaisPortail.body?.challenge) { ok++; console.log('✅ Orientée vers l\'espace pro, aucun code envoyé'); } else { ko++; console.log('❌', JSON.stringify(mauvaisPortail.body)); }
+// Second candidat : la limite de 5 tentatives / minute par compte vaut aussi pour les tests
+const etu2 = { email: `etudiant2.${t}@test.gn`, password: 'MotDePasse123' };
+await call('POST', '/register/etudiant', { body: etu2 });
+check('Candidat sur l\'espace pro -> refusé', await call('POST', '/login', { body: { ...etu2, espace: 'pro' } }), 403);
+check('Admin sur le portail candidat -> réponse neutre 401', await call('POST', '/login', { body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } }), 401);
+check('Candidat sur le back-office -> réponse neutre 401', await call('POST', '/login', { body: { ...etu2, espace: 'admin' } }), 401);
 const tEnt = logEnt.body.access_token;
 const today = new Date().toISOString().slice(0, 10);
 const offre = check('Créer une offre', await call('POST', '/offre', { token: tEnt, body: {
@@ -332,10 +344,11 @@ check('Code réutilisé -> 410', await call('POST', '/mot-de-passe/verifier', { 
 const nouveau = 'NouveauMdp-2026';
 check('Confirmation différente -> 422', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: nouveau, password_confirmation: nouveau + 'x' } }), 422);
 check('Même mot de passe que l\'ancien -> 422', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: ent.password, password_confirmation: ent.password } }), 422);
-check('Nouveau mot de passe enregistré', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: nouveau, password_confirmation: nouveau } }), 200);
+const reinit = check('Nouveau mot de passe enregistré', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: nouveau, password_confirmation: nouveau } }), 200);
+if (reinit.body?.espace === 'pro') { ok++; console.log('✅ Retour vers le portail pro indiqué'); } else { ko++; console.log('❌ espace =', reinit.body?.espace); }
 check('Jeton réutilisé -> 410', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: 'Autre-mdp-2026', password_confirmation: 'Autre-mdp-2026' } }), 410);
-check('Ancien mot de passe refusé', await call('POST', '/login', { body: ent }), 401);
-check('Nouveau mot de passe accepté (code envoyé)', await call('POST', '/login', { body: { email: ent.email, password: nouveau } }), 202);
+check('Ancien mot de passe refusé', await call('POST', '/login', { body: { ...ent, espace: 'pro' } }), 401);
+check('Nouveau mot de passe accepté (code envoyé)', await call('POST', '/login', { body: { email: ent.email, password: nouveau, espace: 'pro' } }), 202);
 
 console.log('--- Nettoyage (suppression des comptes de test par l\'admin)');
 const me = await call('GET', '/me', { token: tEtu });

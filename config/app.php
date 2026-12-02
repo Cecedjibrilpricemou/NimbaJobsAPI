@@ -55,6 +55,12 @@ return [
     'url' => env('APP_URL', 'http://localhost'),
 
     /*
+     | Adresse du site Angular : sert à construire les liens des emails
+     | (connexion de l'espace professionnel, etc.). Sans "/" final.
+     */
+    'front_url' => rtrim(env('FRONT_URL', 'http://localhost:4201'), '/'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
