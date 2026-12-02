@@ -97,7 +97,10 @@ async function connecter(label, identifiants) {
 }
 
 const t = Date.now();
-const etu = { email: `etudiant.${t}@test.gn`, password: 'MotDePasse123' };
+const etu = {
+  email: `etudiant.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'etudiant', pays: 'Sénégal',
+  etablissement: `Université Cheikh Anta Diop ${t}`, faculte: 'Faculté des sciences', filiere: 'Informatique', niveau_etude: 'Master 1',
+};
 const ent = {
   email: `entreprise.${t}@test.gn`, password: 'MotDePasse123',
   nom_entreprise: `Entreprise Test ${t}`, contact: `+224 6${String(t).slice(-8)}`,
@@ -114,7 +117,24 @@ check('Liste étudiants SANS token -> refusé', await call('GET', '/etudiantlist
 check('Supprimer un user SANS token -> refusé', await call('DELETE', '/users/1'), 401);
 
 console.log('--- Étudiant');
+console.log('--- Inscription candidat : informations selon le profil');
+// (limite : 10 inscriptions / minute par IP -> plusieurs erreurs contrôlées par appel)
+const refus = check('Étudiant : sans université, niveau de diplômé, pays inconnu -> refusé', await call('POST', '/register/etudiant', {
+  body: { ...etu, etablissement: '', niveau_etude: 'Licence', pays: 'Atlantide' } }), 400);
+const troisErreurs = ['etablissement', 'niveau_etude', 'pays'].every((c) => refus.body?.[c]);
+troisErreurs ? ok++ : ko++; console.log(`${troisErreurs ? '✅' : '❌'} Les trois erreurs sont signalées`);
+const dipl = { email: `diplome.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'diplome', pays: "Côte d'Ivoire",
+  niveau_etude: 'Master', domaine: 'Finance et comptabilité', annee_diplome: new Date().getFullYear() - 1 };
+check('Jeune diplômé : année future -> refusé', await call('POST', '/register/etudiant', { body: { ...dipl, annee_diplome: new Date().getFullYear() + 1 } }), 400);
+check('Inscription jeune diplômé (établissement facultatif)', await call('POST', '/register/etudiant', { body: dipl }), 201);
+const pro = { email: `pro.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'professionnel', pays: 'Cameroun',
+  domaine: 'Informatique', poste: 'Développeur full stack', experience: '3-5' };
+check('Inscription professionnel', await call('POST', '/register/etudiant', { body: pro }), 201);
 check('Inscription étudiant', await call('POST', '/register/etudiant', { body: etu }), 201);
+const sugg = check('Suggestions d\'universités (saisie libre)', await call('GET', `/public/etablissements?q=${encodeURIComponent('Cheikh Anta')}&pays=${encodeURIComponent('Sénégal')}`), 200);
+const suggOk = sugg.body.etablissements?.includes(etu.etablissement);
+suggOk ? ok++ : ko++; console.log(`${suggOk ? '✅' : '❌'} L'université saisie est proposée aux suivants`);
+check('Suggestions : terme trop court -> refusé', await call('GET', '/public/etablissements?q=a'), 422);
 const logEtu = await connecter('Connexion étudiant', etu);
 const tEtu = logEtu.body.access_token;
 check('Étudiant -> liste des étudiants (admin) refusé', await call('GET', '/etudiantliste', { token: tEtu }), 403);
@@ -185,7 +205,7 @@ console.log('--- Portails de connexion (candidat / pro / back-office)');
 const mauvaisPortail = check('Entreprise sur le portail candidat -> refusée', await call('POST', '/login', { body: ent }), 403);
 if (mauvaisPortail.body?.espace_attendu === 'pro' && !mauvaisPortail.body?.challenge) { ok++; console.log('✅ Orientée vers l\'espace pro, aucun code envoyé'); } else { ko++; console.log('❌', JSON.stringify(mauvaisPortail.body)); }
 // Second candidat : la limite de 5 tentatives / minute par compte vaut aussi pour les tests
-const etu2 = { email: `etudiant2.${t}@test.gn`, password: 'MotDePasse123' };
+const etu2 = { ...etu, email: `etudiant2.${t}@test.gn` };
 await call('POST', '/register/etudiant', { body: etu2 });
 check('Candidat sur l\'espace pro -> refusé', await call('POST', '/login', { body: { ...etu2, espace: 'pro' } }), 403);
 check('Admin sur le portail candidat -> réponse neutre 401', await call('POST', '/login', { body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } }), 401);
@@ -271,10 +291,12 @@ else { ko++; console.log('❌ Statut manquant :', JSON.stringify(fiche)); }
 
 console.log('--- Profil (lot 2 : téléphone au format +224)');
 check('Compléter le profil créé vide à l\'inscription', await call('POST', '/profile', { token: tEtu, body: {
-  nom: 'Camara', prenom: 'Aïssata', niveau_etude: 'Licence 3', filiere: 'Génie informatique',
-  etablissement: 'IST Mamou', sexe: 'F', age: 22, telephone: '+224 620 00 00 00',
+  nom: 'Camara', prenom: 'Aïssata', pays: 'Sénégal', niveau_etude: 'Licence 3', filiere: 'Génie informatique',
+  faculte: 'Faculté des sciences', etablissement: 'Université Cheikh Anta Diop', sexe: 'F', age: 22, telephone: '+224 620 00 00 00',
 } }), 201);
 const prof = check('Lire le profil', await call('GET', '/profile', { token: tEtu }), 200);
+const infosOk = prof.body.pays === 'Sénégal' && prof.body.faculte === 'Faculté des sciences' && prof.body.type_profil === 'etudiant';
+infosOk ? ok++ : ko++; console.log(`${infosOk ? '✅' : '❌'} Pays, faculté et type enregistrés`);
 if (prof.body.telephone === '+224 620 00 00 00') { ok++; console.log('✅ Téléphone conservé avec le +224'); }
 else { ko++; console.log('❌ Téléphone =', prof.body.telephone); }
 
@@ -343,10 +365,16 @@ const suivi = await call('GET', '/mes-candidatures', { token: tEtu });
 const vuMsg = JSON.stringify(suivi.body).includes('poste pourvu');
 vuMsg ? ok++ : ko++; console.log(`${vuMsg ? '✅' : '❌'} Le candidat voit le message de l'entreprise`);
 
-check('Profil professionnel : sans parcours scolaire, avec compétences', await call('PUT', '/profile', { token: tEtu, body: {
-  type_profil: 'professionnel', ville: 'Conakry', competences: [' Excel ', 'Comptabilité', 'Excel', ''], disponibilite: 'Immédiate',
+check('Passer professionnel sans poste ni expérience -> refusé', await call('PUT', '/profile', { token: tEtu, body: {
+  type_profil: 'professionnel', domaine: 'Finance et comptabilité',
+} }), 422);
+check('Profil professionnel : domaine, poste, expérience, compétences', await call('PUT', '/profile', { token: tEtu, body: {
+  type_profil: 'professionnel', domaine: 'Finance et comptabilité', poste: 'Comptable', experience: '6-10',
+  ville: 'Dakar', competences: [' Excel ', 'Comptabilité', 'Excel', ''], disponibilite: 'Immédiate',
 } }), 200);
 const prof2 = await call('GET', '/profile', { token: tEtu });
+const nettoye = prof2.body.faculte === null && prof2.body.niveau_etude === null && prof2.body.poste === 'Comptable';
+nettoye ? ok++ : ko++; console.log(`${nettoye ? '✅' : '❌'} Infos étudiantes retirées en passant professionnel`);
 const compOk = JSON.stringify(prof2.body.competences) === '["Excel","Comptabilité"]';
 compOk ? ok++ : ko++; console.log(`${compOk ? '✅' : '❌'} Compétences nettoyées : ${JSON.stringify(prof2.body.competences)}`);
 check('Profil : retirer son CV', await call('DELETE', '/profile/cv', { token: tEtu }), 200);
