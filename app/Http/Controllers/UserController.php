@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Candidature;
 use App\Models\Entreprise;
 use App\Services\NotificationEntreprise;
+use App\Services\SuppressionCompte;
 use App\Http\Controllers\KycAdminController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -101,26 +102,8 @@ class UserController extends Controller
             return response()->json(['message' => 'Vous ne pouvez pas supprimer votre propre compte.'], 422);
         }
 
-        // Lot 2 : supprimer aussi les CV PDF concernés (candidatures de
-        // l'étudiant, ou candidatures reçues sur les offres de l'entreprise),
-        // que la cascade en base ne supprime pas du disque.
-        $offreIds = $user->entreprise?->offres()->pluck('id') ?? collect();
-        Candidature::supprimerFichiersCv(
-            Candidature::where('user_id', $user->id)->orWhereIn('offre_id', $offreIds)->get()
-        );
-
-        // Priorité 2 : CV enregistré dans le profil
-        $cvProfil = \App\Models\Profile::where('user_id', $user->id)->value('cv');
-        if ($cvProfil) {
-            \Illuminate\Support\Facades\Storage::disk('local')->delete($cvProfil);
-        }
-
-        // KYC : pièces justificatives de l'entreprise (fichiers privés)
-        if ($user->entreprise) {
-            \Illuminate\Support\Facades\Storage::disk('local')->deleteDirectory('kyc/'.$user->entreprise->id);
-        }
-
-        $user->delete();
+        // Base + fichiers privés (CV, pièces KYC) : voir App\Services\SuppressionCompte
+        SuppressionCompte::supprimer($user);
 
         return response()->json(['message' => 'Utilisateur supprimé avec succès'], 200);
     }

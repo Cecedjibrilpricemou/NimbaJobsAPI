@@ -15,6 +15,7 @@ use App\Services\OtpConnexionService;
 use App\Services\NotificationEntreprise;
 use App\Support\Kyc;
 use App\Support\ProfilCandidat;
+use App\Support\Conditions;
 use Illuminate\Validation\Rule;
 
 class AuthController extends Controller
@@ -97,6 +98,7 @@ class AuthController extends Controller
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:8',
             'type_profil' => ['required', Rule::in(Profile::TYPES)],
+            'cgu' => Conditions::REGLE,
             ...ProfilCandidat::reglesIdentite(true),
             ...ProfilCandidat::regles($type, true),
         ], [
@@ -104,6 +106,7 @@ class AuthController extends Controller
             'email.unique' => 'L\'email existe déjà.',
             'password.required' => 'Le mot de passe est obligatoire.',
             'type_profil.required' => 'Indiquez votre profil.',
+            'cgu.accepted' => Conditions::MESSAGE,
             ...ProfilCandidat::messages(),
         ]);
     
@@ -119,11 +122,12 @@ class AuthController extends Controller
                 'password' => Hash::make($request->password),
                 'role' => 'etudiant',
             ]);
+            $user->forceFill(Conditions::acceptation())->save();
 
             // 3. Profil créé avec l'identité et les informations propres au type
             // (CV, compétences, présentation sont complétés dans "Mon profil")
             Profile::create([
-                ...collect($validator->validated())->except(['email', 'password'])->all(),
+                ...collect($validator->validated())->except(['email', 'password', 'cgu'])->all(),
                 'user_id' => $user->id,
             ]);
             
@@ -255,6 +259,8 @@ class AuthController extends Controller
             'email' => $user->email,
             // Entreprise : "valider" donne accès à l'espace pro, sinon seulement à "Mon dossier"
             'statut_entreprise' => $user->role === 'entreprise' ? $user->entreprise?->statut : null,
+            // Nouvelle version des conditions (ou compte créé avant) : à accepter
+            'cgu_a_accepter' => $user->cgu_version !== Conditions::VERSION,
         ], 200);
     }
 
@@ -368,7 +374,9 @@ class AuthController extends Controller
             'resp_representant_legal' => 'required|boolean',
             'email'            => 'required|string|email|max:255|unique:users',
             'password'         => 'required|string|min:8',
+            'cgu'              => Conditions::REGLE,
         ], [
+            'cgu.accepted'           => Conditions::MESSAGE,
             'rccm.unique'            => 'Ce numéro RCCM est déjà utilisé par une entreprise inscrite.',
             'nif.unique'             => 'Ce NIF est déjà utilisé par une entreprise inscrite.',
             'numero_agrement.unique' => 'Ce numéro d\'agrément est déjà utilisé.',
@@ -389,9 +397,10 @@ class AuthController extends Controller
                 'password' => Hash::make($donnees['password']),
                 'role'     => 'entreprise',
             ]);
+            $user->forceFill(Conditions::acceptation())->save();
 
             $entreprise = Entreprise::create([
-                ...collect($donnees)->except(['email', 'password'])->all(),
+                ...collect($donnees)->except(['email', 'password', 'cgu'])->all(),
                 'user_id' => $user->id,
                 'statut'  => 'brouillon', // dossier pas encore soumis
             ]);

@@ -61,6 +61,7 @@ class User extends Authenticatable implements JWTSubject
     {
         return [
             'email_verified_at' => 'datetime',
+            'cgu_acceptees_le' => 'datetime',
             'password' => 'hashed',
         ];
     }
