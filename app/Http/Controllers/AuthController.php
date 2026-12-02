@@ -97,6 +97,7 @@ class AuthController extends Controller
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:8',
             'type_profil' => ['required', Rule::in(Profile::TYPES)],
+            ...ProfilCandidat::reglesIdentite(true),
             ...ProfilCandidat::regles($type, true),
         ], [
             'email.required' => 'L\'email est obligatoire.',
@@ -119,8 +120,8 @@ class AuthController extends Controller
                 'role' => 'etudiant',
             ]);
 
-            // 3. Profil créé avec les informations propres au type choisi
-            // (identité, téléphone, CV… sont complétés ensuite dans "Mon profil")
+            // 3. Profil créé avec l'identité et les informations propres au type
+            // (CV, compétences, présentation sont complétés dans "Mon profil")
             Profile::create([
                 ...collect($validator->validated())->except(['email', 'password'])->all(),
                 'user_id' => $user->id,

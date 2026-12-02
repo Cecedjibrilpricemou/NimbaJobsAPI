@@ -99,6 +99,7 @@ async function connecter(label, identifiants) {
 const t = Date.now();
 const etu = {
   email: `etudiant.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'etudiant', pays: 'Sénégal',
+  prenom: 'Aïssata', nom: 'Camara', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+221 77 000 00 00',
   etablissement: `Université Cheikh Anta Diop ${t}`, faculte: 'Faculté des sciences', filiere: 'Informatique', niveau_etude: 'Master 1',
 };
 const ent = {
@@ -123,11 +124,14 @@ const refus = check('Étudiant : sans université, niveau de diplômé, pays inc
   body: { ...etu, etablissement: '', niveau_etude: 'Licence', pays: 'Atlantide' } }), 400);
 const troisErreurs = ['etablissement', 'niveau_etude', 'pays'].every((c) => refus.body?.[c]);
 troisErreurs ? ok++ : ko++; console.log(`${troisErreurs ? '✅' : '❌'} Les trois erreurs sont signalées`);
-const dipl = { email: `diplome.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'diplome', pays: "Côte d'Ivoire",
+const dipl = { email: `diplome.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'diplome', pays: "Côte d'Ivoire", prenom: 'Aïssata', nom: 'Camara', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+221 77 000 00 00',
   niveau_etude: 'Master', domaine: 'Finance et comptabilité', annee_diplome: new Date().getFullYear() - 1 };
-check('Jeune diplômé : année future -> refusé', await call('POST', '/register/etudiant', { body: { ...dipl, annee_diplome: new Date().getFullYear() + 1 } }), 400);
+const refus2 = check('Diplômé : année future, moins de 15 ans, sans prénom -> refusé', await call('POST', '/register/etudiant', {
+  body: { ...dipl, annee_diplome: new Date().getFullYear() + 1, date_naissance: `${new Date().getFullYear() - 10}-01-01`, prenom: '' } }), 400);
+const erreurs2 = ['annee_diplome', 'date_naissance', 'prenom'].every((c) => refus2.body?.[c]);
+erreurs2 ? ok++ : ko++; console.log(`${erreurs2 ? '✅' : '❌'} Année, âge minimum et prénom contrôlés`);
 check('Inscription jeune diplômé (établissement facultatif)', await call('POST', '/register/etudiant', { body: dipl }), 201);
-const pro = { email: `pro.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'professionnel', pays: 'Cameroun',
+const pro = { email: `pro.${t}@test.gn`, password: 'MotDePasse123', type_profil: 'professionnel', pays: 'Cameroun', prenom: 'Aïssata', nom: 'Camara', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+221 77 000 00 00',
   domaine: 'Informatique', poste: 'Développeur full stack', experience: '3-5' };
 check('Inscription professionnel', await call('POST', '/register/etudiant', { body: pro }), 201);
 check('Inscription étudiant', await call('POST', '/register/etudiant', { body: etu }), 201);
@@ -245,7 +249,18 @@ check('Étudiant -> modifier sa lettre (en attente)', await call('PUT', `/candid
   lettre_motivation: lettre + ' (version corrigée)',
 } }), 200);
 check('Étudiant -> accepter sa candidature refusé', await call('PUT', `/validercandidatures/${candId}`, { token: tEtu }), 403);
-check('Entreprise -> candidatures reçues', await call('GET', '/candidature', { token: tEnt }), 200);
+const recues = check('Entreprise -> candidatures reçues', await call('GET', '/candidature', { token: tEnt }), 200);
+const pEnt = recues.body?.[0]?.user?.profile ?? {};
+const masque = pEnt.prenom && !('sexe' in pEnt) && !('date_naissance' in pEnt);
+masque ? ok++ : ko++; console.log(`${masque ? '✅' : '❌'} Genre et date de naissance cachés à l'entreprise (liste)`);
+const parOffre = await call('GET', `/offrescandidature/${offreId}`, { token: tEnt });
+const pOffre = parOffre.body?.candidatures?.[0]?.user?.profile ?? {};
+const masque2 = pOffre.prenom && !('sexe' in pOffre) && !('date_naissance' in pOffre);
+masque2 ? ok++ : ko++; console.log(`${masque2 ? '✅' : '❌'} … et dans les candidatures d'une offre`);
+const fiche1 = await call('GET', `/show-candidature/${candId}`, { token: tEnt });
+const pFiche = JSON.stringify(fiche1.body);
+const masque3 = fiche1.status === 200 && !pFiche.includes('date_naissance') && !pFiche.includes('"sexe"');
+masque3 ? ok++ : ko++; console.log(`${masque3 ? '✅' : '❌'} … et dans le détail d'une candidature`);
 const dl = await fetch(`${API}/candidature/${candId}/cv`, { headers: { Authorization: `Bearer ${tEnt}` } });
 check('Entreprise -> télécharger le CV PDF', { status: dl.status, body: dl.headers.get('content-type') }, 200);
 check('Entreprise -> accepter la candidature', await call('PUT', `/validercandidatures/${candId}`, { token: tEnt }), 200);
@@ -256,7 +271,9 @@ check('Compteur offres (/entrepriseoffre, plantait avant)', await call('GET', '/
 check('Étudiant -> modifier une candidature déjà acceptée refusé', await call('PUT', `/candidature/${candId}`, { token: tEtu, body: {
   lettre_motivation: lettre,
 } }), 422);
-check('Admin -> voir la candidature', await call('GET', `/show-candidature/${candId}`, { token: tAdm }), 200);
+const ficheAdm = check('Admin -> voir la candidature', await call('GET', `/show-candidature/${candId}`, { token: tAdm }), 200);
+const admVoit = JSON.stringify(ficheAdm.body).includes('date_naissance');
+admVoit ? ok++ : ko++; console.log(`${admVoit ? '✅' : '❌'} L'admin voit la date de naissance`);
 
 console.log('--- Offre expirée (lot 2 : statut calculé avec date_fin)');
 const offreExp = check('Créer une offre déjà terminée', await call('POST', '/offre', { token: tEnt, body: {
@@ -290,12 +307,14 @@ if (fiche?.entreprise?.statut === 'valider') { ok++; console.log('✅ Le statut 
 else { ko++; console.log('❌ Statut manquant :', JSON.stringify(fiche)); }
 
 console.log('--- Profil (lot 2 : téléphone au format +224)');
-check('Compléter le profil créé vide à l\'inscription', await call('POST', '/profile', { token: tEtu, body: {
+check('Modifier le profil créé à l\'inscription', await call('PUT', '/profile', { token: tEtu, body: {
   nom: 'Camara', prenom: 'Aïssata', pays: 'Sénégal', niveau_etude: 'Licence 3', filiere: 'Génie informatique',
-  faculte: 'Faculté des sciences', etablissement: 'Université Cheikh Anta Diop', sexe: 'F', age: 22, telephone: '+224 620 00 00 00',
-} }), 201);
+  faculte: 'Faculté des sciences', etablissement: 'Université Cheikh Anta Diop', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+224 620 00 00 00',
+} }), 200);
+check('Profil : modifier un seul champ avec une valeur invalide -> refusé', await call('PUT', '/profile', { token: tEtu, body: { niveau_etude: 'Bac' } }), 422);
+check('Profil : genre invalide -> refusé', await call('PUT', '/profile', { token: tEtu, body: { sexe: 'X' } }), 422);
 const prof = check('Lire le profil', await call('GET', '/profile', { token: tEtu }), 200);
-const infosOk = prof.body.pays === 'Sénégal' && prof.body.faculte === 'Faculté des sciences' && prof.body.type_profil === 'etudiant';
+const infosOk = prof.body.date_naissance === '2003-05-12' && prof.body.pays === 'Sénégal' && prof.body.faculte === 'Faculté des sciences' && prof.body.type_profil === 'etudiant';
 infosOk ? ok++ : ko++; console.log(`${infosOk ? '✅' : '❌'} Pays, faculté et type enregistrés`);
 if (prof.body.telephone === '+224 620 00 00 00') { ok++; console.log('✅ Téléphone conservé avec le +224'); }
 else { ko++; console.log('❌ Téléphone =', prof.body.telephone); }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Candidature;
+use App\Models\Profile;
 use App\Models\Offre;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -92,12 +93,12 @@ class CandidatureController extends Controller
 
             // On joint le profil du candidat (nom, filière...) pour que
             // l'entreprise sache QUI a postulé, pas seulement un email.
-            return response()->json(
-                Candidature::with(['user:id,email', 'user.profile', 'offre:id,titre,entreprise_id'])
-                    ->whereHas('offre', fn ($q) => $q->where('entreprise_id', $user->entreprise->id))
-                    ->latest()
-                    ->get()
-            );
+            $candidatures = Candidature::with(['user:id,email', 'user.profile', 'offre:id,titre,entreprise_id'])
+                ->whereHas('offre', fn ($q) => $q->where('entreprise_id', $user->entreprise->id))
+                ->latest()
+                ->get();
+            Profile::masquerPourRecruteur($candidatures); // ni genre ni âge pour le recruteur
+            return response()->json($candidatures);
         }
 
         // Admin

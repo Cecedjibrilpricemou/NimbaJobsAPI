@@ -17,11 +17,25 @@ class Profile extends Model
 
     /** Le chemin interne du CV n'est jamais exposé : on indique seulement s'il existe */
     protected $hidden = ['cv'];
+
+    /**
+     * Jamais montrés aux entreprises : le genre et l'âge sont les premiers
+     * critères de discrimination à l'embauche. Visibles par le candidat et l'admin.
+     */
+    public const MASQUES_RECRUTEUR = ['sexe', 'date_naissance'];
     protected $appends = ['a_un_cv'];
 
     protected function casts(): array
     {
-        return ['competences' => 'array'];
+        return ['competences' => 'array', 'date_naissance' => 'date:Y-m-d'];
+    }
+
+    /** Retire genre et date de naissance des profils joints à des candidatures (vue entreprise). */
+    public static function masquerPourRecruteur(iterable $candidatures): void
+    {
+        foreach ($candidatures as $candidature) {
+            $candidature->user?->profile?->makeHidden(self::MASQUES_RECRUTEUR);
+        }
     }
 
     public function user()
