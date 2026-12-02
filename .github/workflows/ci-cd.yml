@@ -8,7 +8,8 @@
 #   3. securite  : Semgrep (failles dans le code) + Gitleaks (secrets commités)
 #   4. sonarqube : analyse et "quality gate" (si SONAR_TOKEN est configuré)
 # Puis, uniquement sur push sur main et si tout est vert :
-#   5. deploiement sur le VPS (si la variable DEPLOY_ACTIVE vaut "true")
+#   5. image     : l'image Docker de production se construit et démarre
+#   6. deploiement via l'API de Dokploy (si la variable DEPLOY_ACTIVE vaut "true")
 #
 # Secrets à créer (Settings > Secrets and variables > Actions) : voir deploy/README.md
 # ---------------------------------------------------------------------------
@@ -157,41 +158,38 @@ jobs:
         with:
           args: -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
 
-  deploiement:
-    name: Déploiement (VPS)
+  image:
+    name: Image Docker
     runs-on: ubuntu-latest
-    needs: [tests, securite, sonarqube]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construction de l'image de production
+        run: docker build -t gestionstage-api:ci .
+      - name: L'image démarre et répond (/up)
+        run: |
+          docker run -d --name api-ci -e APP_KEY=base64:$(openssl rand -base64 32) -e APP_ENV=production \
+            -e DB_CONNECTION=sqlite -e DB_DATABASE=/tmp/ci.sqlite -e AUTORUN_ENABLED=false -p 8080:8080 gestionstage-api:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/up > /dev/null && exit 0; sleep 2; done
+          docker logs api-ci; exit 1
+
+  deploiement:
+    name: Déploiement (Dokploy)
+    runs-on: ubuntu-latest
+    needs: [tests, securite, sonarqube, image]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ACTIVE == 'true'
     environment: production
     concurrency:
       group: deploiement-api
       cancel-in-progress: false
-    env:
-      DEPLOY_PATH: ${{ vars.DEPLOY_PATH_API || '/var/www/emploistage/api' }}
-      RELEASE: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ env.PHP_VERSION }}
-          extensions: mbstring, pdo_pgsql, intl
-          tools: composer:v2
-          coverage: none
-      - name: Paquet de production (sans outils de développement)
-        run: composer install --no-dev --no-interaction --no-progress --prefer-dist --optimize-autoloader
-      - name: Clé SSH du VPS
+      - name: Déclencher le déploiement sur Dokploy
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          COMPOSE_ID: ${{ secrets.DOKPLOY_API_COMPOSE_ID }}
         run: |
-          install -m 700 -d ~/.ssh
-          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          printf 'Host vps\n  HostName %s\n  User %s\n  Port %s\n  IdentityFile ~/.ssh/id_deploy\n' \
-            "${{ secrets.VPS_HOST }}" "${{ secrets.VPS_USER }}" "${{ secrets.VPS_PORT || '22' }}" > ~/.ssh/config
-      - name: Envoi de la nouvelle version
-        run: |
-          ssh vps "mkdir -p '$DEPLOY_PATH/releases/$RELEASE'"
-          rsync -az --delete \
-            --exclude '/.git' --exclude '/.github' --exclude '/.env' --exclude '/storage' \
-            --exclude '/tests' --exclude '/node_modules' --exclude '/_sauvegarde_*' \
-            ./ "vps:$DEPLOY_PATH/releases/$RELEASE/"
-      - name: Activation (migrations, caches, bascule)
-        run: ssh vps "bash '$DEPLOY_PATH/releases/$RELEASE/deploy/deploy-api.sh' '$DEPLOY_PATH' '$RELEASE' '${{ vars.PHP_FPM_SERVICE }}'"
+          code=$(curl -sS -o reponse.json -w '%{http_code}' -X POST "$DOKPLOY_URL/api/compose.deploy" \
+            -H "x-api-key: $DOKPLOY_API_KEY" -H "Content-Type: application/json" \
+            -d "{\"composeId\": \"$COMPOSE_ID\"}")
+          echo "Dokploy a répondu $code"
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ] || { cat reponse.json; exit 1; }

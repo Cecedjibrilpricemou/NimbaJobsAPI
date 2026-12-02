@@ -1,0 +1,28 @@
+# ---------------------------------------------------------------------------
+# API Laravel — image de production (Dokploy / tout hébergeur Docker)
+# Base : serversideup/php (PHP 8.3 + PHP-FPM + Nginx, non-root, port 8080).
+# Au démarrage (AUTORUN_ENABLED=true) : migrations et mise en cache Laravel.
+# Le même image sert aussi aux tâches planifiées (commande schedule:work).
+# ---------------------------------------------------------------------------
+FROM serversideup/php:8.3-fpm-nginx
+
+ENV PHP_OPCACHE_ENABLE=1 \
+    NGINX_WEBROOT=/var/www/html/public \
+    LOG_CHANNEL=stderr
+
+USER root
+RUN install-php-extensions intl
+USER www-data
+
+WORKDIR /var/www/html
+
+# Dépendances d'abord (couche mise en cache tant que composer.lock ne change pas)
+COPY --chown=www-data:www-data composer.json composer.lock ./
+RUN composer install --no-dev --no-interaction --no-progress --prefer-dist --no-scripts --no-autoloader
+
+COPY --chown=www-data:www-data . .
+RUN composer dump-autoload --optimize --no-dev \
+    && php artisan package:discover --ansi \
+    && mkdir -p storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
+
+EXPOSE 8080

@@ -1,115 +1,122 @@
-# CI/CD — vérifications et déploiement sur le VPS
+# Mise en production — Dokploy (VPS Hostinger ou autre)
 
-Les deux dépôts (**GestionStage-api** et **GestionStage**) ont un workflow
-`.github/workflows/ci-cd.yml`, lancé sur **chaque pull request vers `main`**
-et **chaque push sur `main`**.
+Architecture sur un seul domaine (`https://votre-domaine.com`) :
 
-| Étape | API | Front | Bloquant |
-|---|---|---|---|
-| Qualité | syntaxe PHP, `composer audit` | build de production, `npm audit` (dépendances livrées) | oui |
-| Tests | PostgreSQL 16, migrations, tests de bout en bout (`scripts/test-api.mjs`) | — | oui |
-| Sécurité | Semgrep (`p/php`, `p/secrets`) + Gitleaks (tout l'historique) | Semgrep (`p/typescript`, `p/secrets`) + Gitleaks | oui |
-| SonarQube | quality gate | quality gate | oui, dès que configuré |
-| Déploiement | rsync + migrations + bascule sans coupure | rsync + bascule sans coupure | seulement push sur `main`, tout vert, `DEPLOY_ACTIVE=true` |
-
-## 1. Protéger `main` (obligatoire, à faire dans chaque dépôt)
-
-Sans cette étape, la CI s'exécute mais n'empêche pas un push direct.
-
-**Settings → Rules → Rulesets → New ruleset → New branch ruleset**
-- Nom : `Protection de main`, *Enforcement status* : **Active**
-- *Target branches* : **Add target → Include default branch**
-- Cocher :
-  - **Restrict deletions**
-  - **Block force pushes**
-  - **Require a pull request before merging**
-  - **Require status checks to pass** → *Add checks* :
-    - API : `Qualité (syntaxe, dépendances)`, `Tests API (PostgreSQL)`, `Sécurité (Semgrep, Gitleaks)`, `SonarQube (quality gate)`
-    - Front : `Build de production`, `Sécurité (Semgrep, Gitleaks)`, `SonarQube (quality gate)`
-    - (les noms n'apparaissent qu'après une première exécution de la CI : ouvrir d'abord la PR)
-  - **Require branches to be up to date before merging**
-- *Bypass list* : vide (même l'administrateur passe par une PR).
-
-## 2. SonarQube
-
-**Option A — sur le VPS** (gratuit, dépôts privés OK) : `deploy/sonarqube/docker-compose.yml`
-(2 Go de RAM libres minimum). Puis dans SonarQube :
-1. changer le mot de passe `admin` ;
-2. créer les projets `gestionstage-api` et `gestionstage-front` (*Create project → Manually*) ;
-3. *My Account → Security* : générer un jeton de type **Global Analysis Token**.
-
-**Option B — SonarQube Cloud** (sonarcloud.io) : gratuit pour les dépôts publics
-seulement ; payant pour des dépôts privés.
-
-Secrets à ajouter dans **les deux dépôts** :
-| Secret | Valeur |
-|---|---|
-| `SONAR_HOST_URL` | ex. `https://sonar.votre-domaine` |
-| `SONAR_TOKEN` | le jeton généré |
-
-Tant que ces secrets sont absents, l'étape SonarQube affiche un avertissement et passe.
-
-## 3. Préparer le VPS (une fois)
-
-Ubuntu 24.04 : Nginx, PHP 8.3 (`php8.3-fpm php8.3-pgsql php8.3-mbstring php8.3-xml php8.3-intl php8.3-curl php8.3-zip`),
-PostgreSQL 16, rsync, certbot.
-
-```bash
-# Utilisateur de déploiement (sans mot de passe, clé SSH uniquement)
-sudo adduser --disabled-password deploy
-sudo usermod -aG www-data deploy
-sudo mkdir -p /var/www/emploistage/{api/shared,front}
-sudo chown -R deploy:www-data /var/www/emploistage
-sudo chmod -R g+w /var/www/emploistage
-
-# Configuration de production de l'API (APP_ENV=production, APP_DEBUG=false,
-# DB_*, MAIL_* Brevo, FRONT_URL=https://votre-domaine, APP_KEY, JWT_SECRET)
-sudo -u deploy nano /var/www/emploistage/api/shared/.env
-
-# Recharger PHP-FPM sans mot de passe (vide le cache OPcache à chaque version)
-echo 'deploy ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.3-fpm' | sudo tee /etc/sudoers.d/deploy
-
-# Tâches planifiées Laravel (purge KYC à 90 jours…)
-echo '* * * * * deploy cd /var/www/emploistage/api/current && php artisan schedule:run >> /dev/null 2>&1' | sudo tee /etc/cron.d/emploistage
+```
+Internet ─► Traefik (Dokploy, HTTPS Let's Encrypt)
+              ├─ /api/...  ─► service "api"       (dépôt GestionStage-api, docker-compose.prod.yml)
+              │               + service "scheduler" (tâches planifiées, même image)
+              │               + volume "fichiers"   (pièces KYC, CV : conservés entre déploiements)
+              └─ le reste   ─► application "front" (dépôt GestionStage, Dockerfile, Nginx)
+           PostgreSQL 16 ─► service Database de Dokploy (sauvegardes automatiques)
 ```
 
-Nginx : `deploy/nginx/emploistage.conf` (front + `/api` sur le même domaine, HTTPS via certbot).
+## 1. Ce que vérifie la CI (GitHub Actions)
 
-Clé SSH dédiée à la CI (sur ton PC) :
-```bash
-ssh-keygen -t ed25519 -f deploy_emploistage -C "ci-emploistage" -N ""
-# la clé publique va sur le VPS :
-ssh-copy-id -i deploy_emploistage.pub deploy@IP_DU_VPS
-# empreinte du serveur, pour VPS_KNOWN_HOSTS :
-ssh-keyscan -H IP_DU_VPS
-```
+Sur chaque pull request vers `main` et chaque push sur `main` :
 
-## 4. Secrets et variables du déploiement (dans les deux dépôts)
+| Étape | API | Front |
+|---|---|---|
+| Qualité | syntaxe PHP, `composer audit` | build de production, `npm audit` (dépendances livrées) |
+| Tests | PostgreSQL 16, tests de bout en bout (`scripts/test-api.mjs`) | — |
+| Sécurité | Semgrep + Gitleaks (tout l'historique) | Semgrep + Gitleaks |
+| SonarQube | quality gate (dès que configuré) | quality gate |
+| Image Docker | l'image se construit et répond sur `/up` | l'image se construit et sert l'application |
+| Déploiement | appel à l'API Dokploy | appel à l'API Dokploy |
 
-**Settings → Secrets and variables → Actions**
-| Secret | Valeur |
-|---|---|
-| `VPS_HOST` | IP ou nom du VPS |
-| `VPS_USER` | `deploy` |
-| `VPS_PORT` | port SSH (facultatif, 22 par défaut) |
-| `VPS_SSH_KEY` | contenu de `deploy_emploistage` (clé **privée**) |
-| `VPS_KNOWN_HOSTS` | sortie de `ssh-keyscan` |
+Le déploiement n'a lieu **que** sur un push sur `main`, si **toutes** les étapes sont
+vertes et si la variable `DEPLOY_ACTIVE` vaut `true`.
+
+## 2. Protéger `main` (dans chaque dépôt)
+
+**Settings → Rules → Rulesets → New branch ruleset** : *Active*, cible *default branch*,
+cocher *Restrict deletions*, *Block force pushes*, *Require a pull request before merging*,
+*Require status checks to pass* (ajouter toutes les étapes ci-dessus, visibles après une
+première exécution) et *Require branches to be up to date*. Liste de contournement vide.
+
+## 3. VPS et Dokploy
+
+1. VPS Ubuntu 24.04 avec **au moins 4 Go de RAM** (8 Go si SonarQube tourne sur le même VPS).
+   Chez Hostinger, un modèle de VPS avec Dokploy préinstallé existe ; sinon installer Dokploy
+   en suivant https://docs.dokploy.com.
+2. Ouvrir l'interface Dokploy (port 3000), créer le compte administrateur, puis **mettre
+   Dokploy lui-même derrière un domaine en HTTPS** (ex. `dokploy.votre-domaine.com`).
+3. DNS du domaine : enregistrement **A** `votre-domaine.com` (et `dokploy.`, `sonar.` si
+   utilisés) vers l'IP du VPS.
+4. Relier GitHub : *Settings → Git → GitHub* (application GitHub de Dokploy, accès aux deux dépôts).
+5. Créer un **projet** « EmploiStage ».
+
+## 4. Base de données
+
+*Projet → Create Service → Database → PostgreSQL 16* : base `gestion_stage`, utilisateur
+`gestion_stage`, mot de passe fort. **Ne pas l'exposer** publiquement.
+*Backups* : planifier une sauvegarde quotidienne vers un stockage S3 (Backblaze, Cloudflare R2…).
+
+## 5. API (service Docker Compose)
+
+*Create Service → Compose* :
+- Provider : GitHub, dépôt `GestionStage-api`, branche `main`, fichier `docker-compose.prod.yml`.
+- **Auto Deploy : désactivé** (c'est la CI qui déclenche le déploiement après les vérifications).
+- *Environment* : coller `deploy/.env.production.example` et le compléter.
+  - `APP_KEY` : `php artisan key:generate --show` (en local)
+  - `JWT_SECRET` : `php artisan jwt:secret --show` (en local)
+  - `DB_HOST` : l'*Internal Host* de la base PostgreSQL de Dokploy
+- *Domains* : service **api**, hôte `votre-domaine.com`, **chemin `/api`** (sans retirer le
+  préfixe : les routes Laravel commencent par `/api`), port **8080**, HTTPS activé.
+- Déployer une première fois à la main (*Deploy*). Les migrations s'exécutent au démarrage.
+- Créer l'administrateur : onglet *Terminal* (ou *Docker → Terminal*) du conteneur `api`,
+  avec `ADMIN_EMAIL` et `ADMIN_PASSWORD` renseignés dans l'environnement :
+  `php artisan db:seed --class=AdminSeeder --force`
+- Vérifier : `https://votre-domaine.com/api/offre` répond.
+
+Le volume `fichiers` (pièces KYC, CV) est conservé entre les déploiements : l'inclure dans
+les sauvegardes du VPS (*Volume Backups* dans Dokploy).
+
+## 6. Front (application)
+
+*Create Service → Application* :
+- Provider : GitHub, dépôt `GestionStage`, branche `main`, *Build Type* : **Dockerfile**.
+- **Auto Deploy : désactivé**.
+- *Domains* : hôte `votre-domaine.com`, chemin `/`, port **8080**, HTTPS activé.
+- Déployer une première fois à la main.
+
+## 7. Déploiement automatique depuis la CI
+
+1. Dokploy : *Settings → Profile → API/CLI* : générer une **clé API**.
+2. Relever les identifiants : `composeId` du service API et `applicationId` du front
+   (visibles dans l'adresse de leur page dans Dokploy).
+3. GitHub, **dans chaque dépôt**, *Settings → Secrets and variables → Actions* :
+
+| Secret | Dépôt | Valeur |
+|---|---|---|
+| `DOKPLOY_URL` | les deux | ex. `https://dokploy.votre-domaine.com` |
+| `DOKPLOY_API_KEY` | les deux | la clé API |
+| `DOKPLOY_API_COMPOSE_ID` | API | `composeId` du service API |
+| `DOKPLOY_FRONT_APPLICATION_ID` | Front | `applicationId` du front |
 
 | Variable | Valeur |
 |---|---|
 | `DEPLOY_ACTIVE` | `true` (tant qu'elle est absente, rien n'est déployé) |
-| `PHP_FPM_SERVICE` | `php8.3-fpm` (API seulement) |
-| `DEPLOY_PATH_API` / `DEPLOY_PATH_FRONT` | facultatif (`/var/www/emploistage/api` et `/front` par défaut) |
 
-Créer aussi l'environnement **production** (*Settings → Environments*) : on peut y
-exiger une validation manuelle avant chaque déploiement (*Required reviewers*).
+4. *Settings → Environments → production* : on peut exiger une validation manuelle
+   avant chaque déploiement (*Required reviewers*).
+
+## 8. SonarQube (facultatif mais recommandé)
+
+`deploy/sonarqube/docker-compose.yml` peut être déployé dans Dokploy (*Compose*, domaine
+`sonar.votre-domaine.com`, port 9000). Prérequis sur le VPS (une fois) :
+`echo "vm.max_map_count=524288" | sudo tee /etc/sysctl.d/99-sonarqube.conf && sudo sysctl --system`.
+Ensuite : changer le mot de passe `admin`, créer les projets `gestionstage-api` et
+`gestionstage-front`, générer un jeton, et ajouter dans les deux dépôts les secrets
+`SONAR_HOST_URL` et `SONAR_TOKEN`.
+
+## 9. Emails
+
+Ajouter le domaine dans Brevo (*Senders, Domains*) et créer chez le registrar les
+enregistrements **SPF**, **DKIM** et **DMARC** indiqués par Brevo. Sans cela, les emails
+(codes à 6 chiffres) risquent de tomber en spam.
 
 ## Retour arrière
 
-Les 5 dernières versions restent sur le VPS :
-```bash
-ls -1dt /var/www/emploistage/api/releases/*/
-ln -sfn /var/www/emploistage/api/releases/<version> /var/www/emploistage/api/current
-sudo systemctl reload php8.3-fpm
-```
-(une migration déjà appliquée n'est pas annulée automatiquement).
+Dans Dokploy, onglet *Deployments* du service : redéployer une version précédente.
+Une migration déjà appliquée n'est pas annulée automatiquement.

@@ -16,6 +16,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Derrière le proxy de Dokploy (Traefik) : on lui fait confiance pour la
+        // vraie IP du visiteur (limites de tentatives par IP) et le HTTPS.
+        // Réseaux privés uniquement : le conteneur n'est jamais exposé directement.
+        $middleware->trustProxies(at: array_filter(array_map('trim', explode(',',
+            getenv('TRUSTED_PROXIES') ?: '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'))));
+
         $middleware->alias([
             'entreprise'=>EntrepriseMiddleware::class,
             'etudiant'=>EtudiantMiddleware::class,
