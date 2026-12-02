@@ -323,6 +323,43 @@ check('Profil : modifier un seul champ avec une valeur invalide -> refusé', awa
 check('Profil : genre invalide -> refusé', await call('PUT', '/profile', { token: tEtu, body: { sexe: 'X' } }), 422);
 const prof = check('Lire le profil', await call('GET', '/profile', { token: tEtu }), 200);
 
+console.log('--- Générateur de CV');
+{
+  const vide = await call('GET', '/cv', { token: tEtu });
+  check('CV : sections vides au départ', vide, 200);
+  check('CV : refusé à une entreprise', await call('GET', '/cv', { token: tEnt }), 403);
+  const contenu = {
+    experiences: [{ poste: 'Stagiaire développeur', structure: 'Kaloum Digital', lieu: 'Conakry', debut: '2026-08', fin: '2026-10', en_cours: false,
+      description: 'API Laravel <script>alert(1)</script>' }],
+    formations: [{ diplome: 'Licence Génie Informatique', etablissement: 'IST Mamou', debut: 2022, fin: 2026 }],
+    langues: [{ langue: 'Français', niveau: 'Courant' }],
+    liens: { github: 'https://github.com/exemple' },
+    cv_modele: 'moderne',
+  };
+  check('CV : date invalide refusée', await call('PUT', '/cv', { token: tEtu, body: { ...contenu, experiences: [{ ...contenu.experiences[0], debut: 'août' }] } }), 422);
+  check('CV : lien non web refusé', await call('PUT', '/cv', { token: tEtu, body: { ...contenu, liens: { github: 'javascript:alert(1)' } } }), 422);
+  check('CV : sections enregistrées', await call('PUT', '/cv', { token: tEtu, body: contenu }), 200);
+  const relu = await call('GET', '/cv', { token: tEtu });
+  const bienRelu = relu.body?.experiences?.[0]?.structure === 'Kaloum Digital' && relu.body?.cv_modele === 'moderne';
+  bienRelu ? ok++ : ko++; console.log(`${bienRelu ? '✅' : '❌'} CV : sections relues`);
+
+  const apercu = await fetch(API + '/cv/apercu', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${tEtu}` }, body: JSON.stringify(contenu) });
+  const html = await apercu.text();
+  const apercuOk = apercu.status === 200 && html.includes('Kaloum Digital') && html.includes('&lt;script&gt;') && !html.includes('<script>alert');
+  apercuOk ? ok++ : ko++; console.log(`${apercuOk ? '✅' : '❌'} [${apercu.status}] CV : aperçu HTML (texte saisi neutralisé)`);
+
+  const fichier = await fetch(API + '/cv/pdf', { headers: { Authorization: `Bearer ${tEtu}` } });
+  const octets = Buffer.from(await fichier.arrayBuffer());
+  const pdfOk = fichier.status === 200 && octets.subarray(0, 4).toString() === '%PDF' && (fichier.headers.get('content-disposition') ?? '').includes('.pdf');
+  pdfOk ? ok++ : ko++; console.log(`${pdfOk ? '✅' : '❌'} [${fichier.status}] CV : PDF téléchargé (${octets.length} octets)`);
+
+  check('CV : utilisé comme CV des candidatures', await call('POST', '/cv/utiliser', { token: tEtu }), 200);
+  const cvProfil = await fetch(API + '/profile/cv', { headers: { Authorization: `Bearer ${tEtu}` } });
+  const debut = Buffer.from(await cvProfil.arrayBuffer()).subarray(0, 4).toString();
+  const cvOk = cvProfil.status === 200 && debut === '%PDF';
+  cvOk ? ok++ : ko++; console.log(`${cvOk ? '✅' : '❌'} [${cvProfil.status}] CV : le profil propose le CV généré`);
+}
+
 console.log('--- Plan du site (référencement)');
 {
   const res = await fetch(API + '/sitemap.xml');

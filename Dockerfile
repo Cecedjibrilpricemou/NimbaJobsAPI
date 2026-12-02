@@ -23,6 +23,6 @@ RUN composer install --no-dev --no-interaction --no-progress --prefer-dist --no-
 COPY --chown=www-data:www-data . .
 RUN composer dump-autoload --optimize --no-dev \
     && php artisan package:discover --ansi \
-    && mkdir -p storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
+    && mkdir -p storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/fonts
 
 EXPOSE 8080

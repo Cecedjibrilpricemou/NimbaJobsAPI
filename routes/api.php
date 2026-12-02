@@ -144,6 +144,13 @@ Route::middleware('auth:api')->group(function () {
         Route::get('profile/cv', [ProfileController::class, 'telechargerCv'])->name('profile.cv.show');
         Route::post('profile/cv', [ProfileController::class, 'envoyerCv'])->name('profile.cv.store');
         Route::delete('profile/cv', [ProfileController::class, 'supprimerCv'])->name('profile.cv.destroy');
+
+        // Point 4 : générateur de CV (aperçu et PDF à partir du profil)
+        Route::get('cv', [\App\Http\Controllers\CvController::class, 'show'])->name('cv.show');
+        Route::put('cv', [\App\Http\Controllers\CvController::class, 'update'])->name('cv.update');
+        Route::post('cv/apercu', [\App\Http\Controllers\CvController::class, 'apercu'])->middleware('throttle:cv-apercu')->name('cv.apercu');
+        Route::get('cv/pdf', [\App\Http\Controllers\CvController::class, 'pdf'])->middleware('throttle:cv-pdf')->name('cv.pdf');
+        Route::post('cv/utiliser', [\App\Http\Controllers\CvController::class, 'utiliser'])->middleware('throttle:cv-pdf')->name('cv.utiliser');
     });
 
 
