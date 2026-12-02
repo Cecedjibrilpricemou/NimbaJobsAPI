@@ -168,6 +168,17 @@ jobs:
   image:
     name: Image Docker
     runs-on: ubuntu-latest
+    # PostgreSQL comme en production (les migrations utilisent sa syntaxe)
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: gestion_stage_image
+          POSTGRES_USER: gestion_stage
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U gestion_stage" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - name: Construction de l'image de production
@@ -180,10 +191,13 @@ jobs:
           docker logs api-ci; exit 1
       - name: Au démarrage, migrations puis création de l'administrateur
         run: |
-          docker run -d --name api-admin -e APP_KEY=base64:$(openssl rand -base64 32) -e APP_ENV=staging \
-            -e DB_CONNECTION=sqlite -e DB_DATABASE=/tmp/ci.sqlite -e AUTORUN_ENABLED=true \
+          docker rm -f api-ci   # libère le port 8080
+          # --network host : le conteneur joint le PostgreSQL du job sur 127.0.0.1
+          docker run -d --name api-admin --network host -e APP_KEY=base64:$(openssl rand -base64 32) -e APP_ENV=staging \
+            -e DB_CONNECTION=pgsql -e DB_HOST=127.0.0.1 -e DB_PORT=5432 -e DB_DATABASE=gestion_stage_image \
+            -e DB_USERNAME=gestion_stage -e DB_PASSWORD=ci -e AUTORUN_ENABLED=true \
             -e SESSION_DRIVER=array -e CACHE_STORE=array -e QUEUE_CONNECTION=sync \
-            -e ADMIN_EMAIL=admin@ci.test -e ADMIN_PASSWORD=AdminDeLaCi2026 -p 8081:8080 gestionstage-api:ci
+            -e ADMIN_EMAIL=admin@ci.test -e ADMIN_PASSWORD=AdminDeLaCi2026 gestionstage-api:ci
           for i in $(seq 1 45); do docker logs api-admin 2>&1 | grep -q 'Administrateur créé' && break; sleep 2; done
           docker logs api-admin 2>&1 | grep -q 'Administrateur créé' || { docker logs api-admin; exit 1; }
           # Redémarrage : l'admin existant est conservé tel quel
