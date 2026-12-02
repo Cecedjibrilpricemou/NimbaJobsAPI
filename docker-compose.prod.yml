@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# Production avec Dokploy (type "Docker Compose") — voir deploy/README.md
+#   api       : l'API (Nginx + PHP-FPM, port 8080), migrations au démarrage
+#   scheduler : tâches planifiées Laravel (purge des pièces KYC à 90 jours…)
+# Les deux partagent le volume "fichiers" (pièces KYC, CV) : il survit aux
+# déploiements. La base PostgreSQL est un service "Database" de Dokploy.
+# Variables : à saisir dans l'onglet "Environment" de Dokploy.
+# ---------------------------------------------------------------------------
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      AUTORUN_ENABLED: "true"          # migrations + caches au démarrage
+      PHP_FPM_POOL_NAME: api
+    volumes:
+      - fichiers:/var/www/html/storage/app
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/up"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    networks: [dokploy-network]
+
+  scheduler:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      AUTORUN_ENABLED: "false"
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    volumes:
+      - fichiers:/var/www/html/storage/app
+    healthcheck:
+      test: ["CMD", "healthcheck-schedule"]
+      start_period: 20s
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [dokploy-network]
+
+volumes:
+  fichiers:
+
+networks:
+  dokploy-network:
+    external: true
