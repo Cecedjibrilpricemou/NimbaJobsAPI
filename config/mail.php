@@ -110,6 +110,9 @@ return [
     |
     */
 
+    // Préproduction : tous les emails partent vers cette adresse (jamais vers de vrais utilisateurs)
+    'always_to' => env('MAIL_ALWAYS_TO'),
+
     'from' => [
         'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
         'name' => env('MAIL_FROM_NAME', 'Example'),

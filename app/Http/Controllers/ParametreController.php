@@ -24,7 +24,8 @@ class ParametreController extends Controller
 
     public function index()
     {
-        return response()->json(ParametresSite::tous());
+        // Point 10 : le front affiche un bandeau « Préproduction » quand APP_ENV=staging
+        return response()->json([...ParametresSite::tous(), 'environnement' => app()->environment()]);
     }
 
     public function update(Request $request)

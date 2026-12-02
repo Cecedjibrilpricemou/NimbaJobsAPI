@@ -25,4 +25,7 @@ RUN composer dump-autoload --optimize --no-dev \
     && php artisan package:discover --ansi \
     && mkdir -p storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/fonts
 
+# Point 10 : au démarrage, création du compte administrateur s'il n'existe pas
+COPY --chmod=755 deploy/entrypoint.d/60-admin.sh /etc/entrypoint.d/60-admin.sh
+
 EXPOSE 8080

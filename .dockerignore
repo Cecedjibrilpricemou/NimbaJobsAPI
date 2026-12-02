@@ -14,4 +14,6 @@ bootstrap/cache/*.php
 _sauvegarde_*
 tests
 deploy
+# Point 10 : script de démarrage (création de l'admin) copié dans l'image
+!deploy/entrypoint.d
 *.log

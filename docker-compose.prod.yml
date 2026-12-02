@@ -25,8 +25,9 @@ services:
       start_period: 40s
     networks:
       dokploy-network:
-        # Nom fixe : le serveur du front appelle l'API en interne (API_INTERNE=http://gestionstage-api:8080)
-        aliases: [gestionstage-api]
+        # Nom fixe : le serveur du front appelle l'API en interne (API_INTERNE=http://gestionstage-api:8080).
+        # Préproduction : API_ALIAS=gestionstage-api-preprod (deux environnements sur le même réseau Dokploy)
+        aliases: ["${API_ALIAS:-gestionstage-api}"]
 
   worker:
     build: .
