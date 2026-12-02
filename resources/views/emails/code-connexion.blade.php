@@ -9,15 +9,16 @@
           <span style="color:#81d86f;">&#9679;</span> {{ $plateforme }}
         </td></tr>
         <tr><td style="padding:28px;">
-          <p style="margin:0 0 8px;font-size:18px;font-weight:bold;">Votre code de connexion</p>
+          @php($reinit = ($motif ?? 'connexion') === 'reinitialisation')
+          <p style="margin:0 0 8px;font-size:18px;font-weight:bold;">{{ $reinit ? 'Réinitialisation de votre mot de passe' : 'Votre code de connexion' }}</p>
           <p style="margin:0 0 22px;font-size:15px;line-height:1.5;color:#5c6b78;">
-            Saisissez ce code sur la page de connexion pour accéder à votre espace.
+            {{ $reinit ? 'Saisissez ce code pour choisir un nouveau mot de passe.' : 'Saisissez ce code sur la page de connexion pour accéder à votre espace.' }}
           </p>
           <div style="text-align:center;margin:0 0 22px;">
             <span style="display:inline-block;padding:14px 26px;border-radius:12px;background:#f5fdff;border:2px solid #81d86f;font-size:32px;letter-spacing:10px;font-weight:bold;color:#073341;font-family:'Courier New',monospace;">{{ $code }}</span>
           </div>
           <p style="margin:0 0 6px;font-size:14px;color:#5c6b78;">Ce code expire dans <strong>{{ $minutes }} minutes</strong>.</p>
-          <p style="margin:0;font-size:14px;color:#5c6b78;">Vous n'êtes pas à l'origine de cette connexion ? Ignorez cet email et changez votre mot de passe : quelqu'un connaît peut-être votre mot de passe actuel.</p>
+          <p style="margin:0;font-size:14px;color:#5c6b78;">@if ($reinit) Vous n'avez pas demandé à changer de mot de passe ? Ignorez cet email : votre mot de passe actuel reste valable. @else Vous n'êtes pas à l'origine de cette connexion ? Ignorez cet email et changez votre mot de passe : quelqu'un connaît peut-être votre mot de passe actuel. @endif</p>
         </td></tr>
         <tr><td style="padding:16px 28px;background:#f5fdff;font-size:12px;color:#8797a7;">
           Ne communiquez jamais ce code, même à un membre de l'équipe {{ $plateforme }}.

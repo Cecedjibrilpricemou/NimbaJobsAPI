@@ -47,6 +47,15 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('otp', fn (Request $request) =>
             Limit::perMinute(30)->by('otp:' . $request->ip()));
 
+        // Mot de passe oublié : 20 requêtes / minute par IP, et 3 demandes de code / minute par email
+        RateLimiter::for('mot-de-passe', function (Request $request) {
+            $limites = [Limit::perMinute(20)->by('mdp-ip:' . $request->ip())];
+            if ($request->is('api/mot-de-passe/oublie')) {
+                $limites[] = Limit::perMinute(3)->by('mdp-email:' . strtolower((string) $request->input('email')));
+            }
+            return $limites;
+        });
+
         RateLimiter::for('inscription', fn (Request $request) =>
             Limit::perMinute(10)->by('inscription:' . $request->ip()));
 

@@ -80,6 +80,10 @@ function dernierCode(email) {
   const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[OTP-DEV] ${email} :`));
   return lignes.at(-1)?.split(':').pop().trim();
 }
+function dernierCodeReinit(email) {
+  const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[OTP-DEV] reinitialisation ${email} :`));
+  return lignes.at(-1)?.split(':').pop().trim();
+}
 async function connecter(label, identifiants) {
   const etape1 = check(`${label} — mot de passe (code envoyé)`, await call('POST', '/login', { body: identifiants }), 202);
   if (etape1.body?.access_token) { ko++; console.log('❌ Jeton délivré AVANT la saisie du code'); }
@@ -312,6 +316,26 @@ const d2 = await call('POST', '/login', { body: etu });
 for (let i = 0; i < 4; i++) await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: faux } });
 check('5e code faux -> 410, il faut se reconnecter', await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: faux } }), 410);
 check('Bon code après blocage -> 410', await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: dernierCode(etu.email) } }), 410);
+
+console.log('--- Mot de passe oublié');
+check('Email invalide -> 422', await call('POST', '/mot-de-passe/oublie', { body: { email: 'pas-un-email' } }), 422);
+const inconnu = check('Email inconnu -> même réponse 202 (anti-énumération)', await call('POST', '/mot-de-passe/oublie', { body: { email: `inconnu.${t}@test.gn` } }), 202);
+check('Code pour un email inconnu -> 422 (rien ne fuit)', await call('POST', '/mot-de-passe/verifier', { body: { challenge: inconnu.body.challenge, code: '123456' } }), 422);
+const m1 = check('Email existant -> code envoyé', await call('POST', '/mot-de-passe/oublie', { body: { email: ent.email } }), 202);
+const codeReinit = dernierCodeReinit(ent.email);
+if (codeReinit?.length === 6 && m1.body.challenge?.length === 64) { ok++; console.log('✅ Code à 6 chiffres envoyé, challenge opaque'); } else { ko++; console.log('❌ code =', codeReinit); }
+const fauxReinit = codeReinit === '000000' ? '111111' : '000000';
+const mf = check('Code faux -> 422', await call('POST', '/mot-de-passe/verifier', { body: { challenge: m1.body.challenge, code: fauxReinit } }), 422);
+if (mf.body?.essais_restants === 4) { ok++; console.log('✅ 4 essais restants'); } else { ko++; console.log('❌ essais_restants =', mf.body?.essais_restants); }
+const mv = check('Bon code -> jeton de réinitialisation', await call('POST', '/mot-de-passe/verifier', { body: { challenge: m1.body.challenge, code: codeReinit } }), 200);
+check('Code réutilisé -> 410', await call('POST', '/mot-de-passe/verifier', { body: { challenge: m1.body.challenge, code: codeReinit } }), 410);
+const nouveau = 'NouveauMdp-2026';
+check('Confirmation différente -> 422', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: nouveau, password_confirmation: nouveau + 'x' } }), 422);
+check('Même mot de passe que l\'ancien -> 422', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: ent.password, password_confirmation: ent.password } }), 422);
+check('Nouveau mot de passe enregistré', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: nouveau, password_confirmation: nouveau } }), 200);
+check('Jeton réutilisé -> 410', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: 'Autre-mdp-2026', password_confirmation: 'Autre-mdp-2026' } }), 410);
+check('Ancien mot de passe refusé', await call('POST', '/login', { body: ent }), 401);
+check('Nouveau mot de passe accepté (code envoyé)', await call('POST', '/login', { body: { email: ent.email, password: nouveau } }), 202);
 
 console.log('--- Nettoyage (suppression des comptes de test par l\'admin)');
 const me = await call('GET', '/me', { token: tEtu });

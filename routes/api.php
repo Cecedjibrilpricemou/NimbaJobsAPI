@@ -26,6 +26,7 @@ use App\Http\Controllers\CandidatureController;
 use App\Http\Controllers\OffreController;
 use App\Http\Controllers\ParametreController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\MotDePasseOublieController;
 use App\Http\Controllers\showcnadidature;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -44,6 +45,14 @@ Route::middleware('throttle:inscription')->group(function () {
 Route::post('login', [AuthController::class, 'login'])
     ->middleware('throttle:login')
     ->name('auth.login');
+
+// Mot de passe oublié : email -> code à 6 chiffres -> nouveau mot de passe
+Route::middleware('throttle:mot-de-passe')->prefix('mot-de-passe')->group(function () {
+    Route::post('oublie', [MotDePasseOublieController::class, 'demander'])->name('mdp.oublie');
+    Route::post('verifier', [MotDePasseOublieController::class, 'verifier'])->name('mdp.verifier');
+    Route::post('renvoyer', [MotDePasseOublieController::class, 'renvoyer'])->name('mdp.renvoyer');
+    Route::post('reinitialiser', [MotDePasseOublieController::class, 'reinitialiser'])->name('mdp.reinitialiser');
+});
 
 // Double authentification : saisie et renvoi du code reçu par email
 Route::middleware('throttle:otp')->group(function () {
