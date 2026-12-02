@@ -323,6 +323,14 @@ check('Profil : modifier un seul champ avec une valeur invalide -> refusé', awa
 check('Profil : genre invalide -> refusé', await call('PUT', '/profile', { token: tEtu, body: { sexe: 'X' } }), 422);
 const prof = check('Lire le profil', await call('GET', '/profile', { token: tEtu }), 200);
 
+console.log('--- Plan du site (référencement)');
+{
+  const res = await fetch(API + '/sitemap.xml');
+  const xml = await res.text();
+  const okSitemap = res.status === 200 && (res.headers.get('content-type') ?? '').includes('xml') && xml.includes('<urlset') && xml.includes('/offres/');
+  okSitemap ? ok++ : ko++; console.log(`${okSitemap ? '✅' : '❌'} [${res.status}] Sitemap XML avec les offres ouvertes`);
+}
+
 console.log('--- Offres recommandées et alertes email');
 const offreReco = check('Offre en informatique au Sénégal', await call('POST', '/offre', { token: tEnt, body: {
   titre: `Stage en génie informatique ${t}`, description: 'Développement web et mobile', duree: '6 mois', pays: 'Sénégal',

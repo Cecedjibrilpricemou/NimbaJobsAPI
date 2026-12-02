@@ -23,7 +23,10 @@ services:
       timeout: 5s
       retries: 3
       start_period: 40s
-    networks: [dokploy-network]
+    networks:
+      dokploy-network:
+        # Nom fixe : le serveur du front appelle l'API en interne (API_INTERNE=http://gestionstage-api:8080)
+        aliases: [gestionstage-api]
 
   worker:
     build: .
