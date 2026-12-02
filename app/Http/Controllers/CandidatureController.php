@@ -181,7 +181,8 @@ class CandidatureController extends Controller
      */
     public function show()
     {
-        $candidatures = Candidature::with('offre.entreprise:id,nom_entreprise')
+        // Point 5 : stage_id permet d'ouvrir le dossier de stage depuis la candidature acceptée
+        $candidatures = Candidature::with(['offre.entreprise:id,nom_entreprise', 'stage:id,candidature_id,statut'])
             ->where('user_id', Auth::id())
             ->latest()
             ->get();
@@ -333,13 +334,25 @@ class CandidatureController extends Controller
 
         $candidature->update($donnees);
 
+        // Point 5 : un stage / une alternance acceptés ouvrent le dossier de stage
+        $stage = null;
+        if ($nouveau === Candidature::STATUS_ACCEPTEE) {
+            $stage = \App\Services\DossierStage::ouvrir($candidature);
+        } elseif ($nouveau === Candidature::STATUS_REFUSEE) {
+            \App\Services\DossierStage::annulerSiRefus($candidature);
+        }
+
         $messages = [
             Candidature::STATUS_ENTRETIEN => 'Entretien programmé.',
             Candidature::STATUS_ACCEPTEE  => 'Candidature acceptée.',
             Candidature::STATUS_REFUSEE   => 'Candidature refusée.',
         ];
 
-        return response()->json(['message' => $messages[$nouveau], 'candidature' => $candidature->fresh()], 200);
+        return response()->json([
+            'message' => $messages[$nouveau] . ($stage ? ' Le dossier de stage est ouvert : complétez la convention.' : ''),
+            'candidature' => $candidature->fresh(),
+            'stage_id' => $stage?->id,
+        ], 200);
     }
 
     /**

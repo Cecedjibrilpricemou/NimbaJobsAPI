@@ -546,6 +546,77 @@ const apresRefus = await call('GET', '/offre');
 const cachee = !(apresRefus.body ?? []).some((o) => o.entreprise_id === tt.entreprise_id);
 cachee ? ok++ : ko++; console.log(`${cachee ? '✅' : '❌'} Offres d'une entreprise suspendue retirées de la liste publique`);
 
+console.log('--- Suivi des stages (convention, points d\'étape, évaluation, attestation)');
+{
+  const pdfOk = async (label, chemin, token) => {
+    const r = await fetch(API + chemin, { headers: { Authorization: `Bearer ${token}` } });
+    const octets = Buffer.from(await r.arrayBuffer());
+    const bon = r.status === 200 && octets.subarray(0, 4).toString() === '%PDF';
+    bon ? ok++ : ko++; console.log(`${bon ? '✅' : '❌'} [${r.status}] ${label} (${octets.length} octets)`);
+  };
+
+  const liste = check('Stagiaire -> ses dossiers de stage', await call('GET', '/stages', { token: tEtu }), 200);
+  const dossier = (liste.body ?? []).find((s) => s.offre?.id === offreId);
+  const ouvert = !!dossier && dossier.statut === 'convention';
+  ouvert ? ok++ : ko++; console.log(`${ouvert ? '✅' : '❌'} Candidature acceptée à un stage -> dossier ouvert`);
+  const sid = dossier?.id;
+
+  const vueEnt = check('Entreprise -> voir le dossier', await call('GET', `/stages/${sid}`, { token: tEnt }), 200);
+  const manque = (vueEnt.body?.champs_manquants ?? []).includes('tuteur_nom') && vueEnt.body?.a_faire === 'Compléter la convention';
+  manque ? ok++ : ko++; console.log(`${manque ? '✅' : '❌'} Convention pré-remplie avec l'offre, tuteur à compléter`);
+  const prive = vueEnt.body?.stagiaire && !('sexe' in vueEnt.body.stagiaire) && !('date_naissance' in vueEnt.body.stagiaire);
+  prive ? ok++ : ko++; console.log(`${prive ? '✅' : '❌'} Ni genre ni date de naissance du stagiaire pour l'entreprise`);
+  check('Admin -> dossier d\'un autre : introuvable', await call('GET', `/stages/${sid}`, { token: tAdm }), 404);
+
+  check('Stagiaire -> valider une convention incomplète refusé', await call('POST', `/stages/${sid}/convention/valider`, { token: tEtu }), 422);
+  check('Stagiaire -> modifier la convention refusé', await call('PUT', `/stages/${sid}/convention`, { token: tEtu, body: { lieu: 'X' } }), 404);
+  const convention = {
+    date_debut: today, date_fin: today, lieu: 'Siège, Kaloum', horaires: '8 h – 17 h, du lundi au vendredi',
+    gratification: 500000, devise: 'GNF', missions: 'Développer une API Laravel.\nÉcrire les tests.',
+    tuteur_nom: 'Mamadou Bah', tuteur_fonction: 'Lead développeur', tuteur_email: 'tuteur@exemple.com',
+  };
+  check('Convention : fin avant le début refusée', await call('PUT', `/stages/${sid}/convention`, { token: tEnt, body: { ...convention, date_fin: '2020-01-01' } }), 422);
+  check('Entreprise -> compléter la convention', await call('PUT', `/stages/${sid}/convention`, { token: tEnt, body: convention }), 200);
+  check('Entreprise -> valider sans nom du signataire refusé', await call('POST', `/stages/${sid}/convention/valider`, { token: tEnt }), 422);
+  check('Entreprise -> valider la convention', await call('POST', `/stages/${sid}/convention/valider`, { token: tEnt, body: { signataire: 'Fatoumata Diallo, DRH' } }), 200);
+  await pdfOk('Stagiaire -> convention PDF (projet)', `/stages/${sid}/convention/pdf`, tEtu);
+  check('Point d\'étape avant la validation refusé', await call('POST', `/stages/${sid}/suivis`, { token: tEtu, body: { titre: 'S1', contenu: 'x' } }), 422);
+
+  const fin2 = check('Stagiaire -> valider la convention', await call('POST', `/stages/${sid}/convention/valider`, { token: tEtu }), 200);
+  const enCours = fin2.body?.stage?.statut === 'en_cours';
+  enCours ? ok++ : ko++; console.log(`${enCours ? '✅' : '❌'} Deux validations -> stage en cours`);
+  check('Convention validée : plus modifiable', await call('PUT', `/stages/${sid}/convention`, { token: tEnt, body: convention }), 422);
+  await pdfOk('Entreprise -> convention PDF validée', `/stages/${sid}/convention/pdf`, tEnt);
+
+  const pe = check('Stagiaire -> point d\'étape', await call('POST', `/stages/${sid}/suivis`, { token: tEtu, body: { titre: 'Semaine 1', contenu: 'Installation du projet, premières routes.' } }), 201);
+  const suiviId = pe.body?.stage?.suivis?.[0]?.id;
+  check('Entreprise -> écrire un point d\'étape refusé', await call('POST', `/stages/${sid}/suivis`, { token: tEnt, body: { titre: 'X', contenu: 'X' } }), 404);
+  check('Tuteur -> commenter le point d\'étape', await call('PUT', `/stages/${sid}/suivis/${suiviId}/commentaire`, { token: tEnt, body: { commentaire: 'Bon début, pense aux tests.' } }), 200);
+  check('Stagiaire -> commenter refusé', await call('PUT', `/stages/${sid}/suivis/${suiviId}/commentaire`, { token: tEtu, body: { commentaire: 'x' } }), 404);
+
+  check('Attestation avant l\'évaluation refusée', await call('GET', `/stages/${sid}/attestation/pdf`, { token: tEtu }), 422);
+  const notes = { qualite_travail: 4, autonomie: 3, integration: 4, assiduite: 4, progression: 3 };
+  check('Évaluation : fin réelle dans le futur refusée', await call('POST', `/stages/${sid}/evaluation`, { token: tEnt, body: { date_fin_effective: fin, notes, appreciation: 'Très bien.', recommande: true } }), 422);
+  check('Évaluation : critère manquant refusé', await call('POST', `/stages/${sid}/evaluation`, { token: tEnt, body: { date_fin_effective: today, notes: { autonomie: 3 }, appreciation: 'x', recommande: true } }), 422);
+  check('Stagiaire -> s\'évaluer refusé', await call('POST', `/stages/${sid}/evaluation`, { token: tEtu, body: { date_fin_effective: today, notes, appreciation: 'x', recommande: true } }), 404);
+  const ev = check('Entreprise -> évaluer le stage', await call('POST', `/stages/${sid}/evaluation`, { token: tEnt, body: { date_fin_effective: today, notes, appreciation: 'Stagiaire sérieux et curieux.', recommande: true } }), 200);
+  const code = ev.body?.stage?.attestation_code;
+  const codeOk = /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(code ?? '');
+  codeOk ? ok++ : ko++; console.log(`${codeOk ? '✅' : '❌'} Code d'attestation émis (${code})`);
+  await pdfOk('Stagiaire -> attestation PDF', `/stages/${sid}/attestation/pdf`, tEtu);
+
+  const verif = check('Vérification publique de l\'attestation', await call('GET', `/public/attestations/${code}`), 200);
+  const verifOk = verif.body?.valide === true && verif.body?.entreprise && !('evaluation' in verif.body);
+  verifOk ? ok++ : ko++; console.log(`${verifOk ? '✅' : '❌'} Vérification : identité du stage sans l'évaluation`);
+  check('Code minuscule et sans tirets accepté', await call('GET', `/public/attestations/${(code ?? '').replace(/-/g, '').toLowerCase()}`), 200);
+  check('Faux code -> introuvable', await call('GET', '/public/attestations/ABCD-EFGH-JKLM'), 404);
+  check('Stage évalué : annulation refusée', await call('POST', `/stages/${sid}/annuler`, { token: tEtu, body: { motif: 'test' } }), 422);
+
+  const mesCand = await call('GET', '/mes-candidatures', { token: tEtu });
+  const lien = JSON.stringify(mesCand.body).includes(`"stage":{"id":${sid}`);
+  lien ? ok++ : ko++; console.log(`${lien ? '✅' : '❌'} La candidature acceptée mène au dossier de stage`);
+}
+
 console.log('--- Données personnelles : export et suppression du compte');
 const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);
 const expOk = expEtu.body?.compte?.email === etu.email && expEtu.body?.compte?.conditions_acceptees?.version

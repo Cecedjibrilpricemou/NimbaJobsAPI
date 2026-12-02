@@ -296,7 +296,7 @@ public function index()
             return response()->json(['message' => 'Offre introuvable ou ne vous appartient pas.'], 404);
         }
 
-        $candidatures = Candidature::with(['user:id,email', 'user.profile'])
+        $candidatures = Candidature::with(['user:id,email', 'user.profile', 'stage:id,candidature_id,statut'])
                                     ->where('offre_id', $offre->id)
                                     ->latest()
                                     ->get();

@@ -51,6 +51,12 @@ class Candidature extends Model
         return $this->belongsTo(Offre::class);
     }
 
+    /** Point 5 : dossier de stage ouvert à l'acceptation (stage / alternance) */
+    public function stage(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(Stage::class);
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
