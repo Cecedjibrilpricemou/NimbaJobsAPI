@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
  */
 class DossierStage
 {
-    /** Ouvre le dossier quand une candidature à un stage / une alternance est acceptée (une seule fois). */
+    /** Ouvre le dossier quand une candidature est acceptée (une seule fois) : stage, embauche ou mission selon l'offre. */
     public static function ouvrir(Candidature $candidature): ?Stage
     {
         $offre = $candidature->offre;
@@ -31,15 +31,20 @@ class DossierStage
             return $existant;
         }
 
-        // Convention pré-remplie avec l'offre : l'entreprise n'a plus qu'à compléter
+        // Document pré-rempli avec l'offre : l'entreprise n'a plus qu'à compléter
+        $nature = Stage::NATURES[$offre->type];
+        // Emploi : la date de fin de l'offre est celle de la publication, pas celle du contrat
+        $contrat = $nature === 'emploi' ? (collect(Stage::CONTRATS)->first(fn ($c) => stripos((string) $offre->duree, $c) !== false)) : null;
         $stage = Stage::create([
+            'nature' => $nature,
+            'type_contrat' => $contrat,
             'candidature_id' => $candidature->id,
             'offre_id' => $offre->id,
             'entreprise_id' => $offre->entreprise_id,
             'etudiant_id' => $candidature->user_id,
             'statut' => Stage::CONVENTION,
             'date_debut' => $offre->date_debut,
-            'date_fin' => $offre->date_fin,
+            'date_fin' => $nature === 'emploi' ? null : $offre->date_fin,
             'lieu' => $offre->mode_travail === 'teletravail' ? 'Télétravail' : ($offre->location ?: null),
             'gratification' => $offre->salaire ?: null,
             'devise' => $offre->devise,
@@ -49,15 +54,17 @@ class DossierStage
         $stage->load('offre', 'entreprise.user', 'etudiant.profile');
         $titre = $offre->titre;
         $entreprise = $stage->entreprise->nom_entreprise;
-        $stagiaire = self::nomStagiaire($stage);
-        self::versEtudiant($stage, "Votre stage chez {$entreprise} : le dossier est ouvert", 'Félicitations, votre candidature est acceptée !', [
+        $personne = self::nomStagiaire($stage);
+        $dossier = $stage->libelle('dossier');
+        $document = $stage->libelle('document');
+        self::versEtudiant($stage, "Candidature acceptée chez {$entreprise} : votre {$dossier} est ouvert", 'Félicitations, votre candidature est acceptée !', [
             "{$entreprise} a accepté votre candidature « {$titre} ».",
-            "L'entreprise complète la convention de stage (tuteur, dates, missions). Vous serez prévenu(e) dès qu'elle sera prête à valider.",
-        ], 'Voir mon dossier de stage');
-        self::versEntreprise($stage, "Dossier de stage ouvert : {$stagiaire}", 'Un dossier de stage est ouvert', [
-            "Vous avez accepté la candidature de {$stagiaire} pour « {$titre} ».",
-            'Complétez la convention (tuteur, dates, lieu, missions) puis validez-la : le stagiaire la validera à son tour.',
-        ], 'Compléter la convention');
+            "L'entreprise complète la {$document} (dates, lieu, missions, {$stage->libelle('responsable')}). Vous serez prévenu(e) dès qu'elle sera prête à valider.",
+        ], 'Voir mon dossier');
+        self::versEntreprise($stage, ucfirst($dossier) . " ouvert : {$personne}", ucfirst($dossier) . ' ouvert', [
+            "Vous avez accepté la candidature de {$personne} pour « {$titre} ».",
+            "Complétez la {$document} puis validez-la : le / la {$stage->libelle('personne')} la validera à son tour.",
+        ], 'Compléter la ' . $document);
 
         return $stage;
     }

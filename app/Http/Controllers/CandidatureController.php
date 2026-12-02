@@ -334,7 +334,7 @@ class CandidatureController extends Controller
 
         $candidature->update($donnees);
 
-        // Point 5 : un stage / une alternance acceptés ouvrent le dossier de stage
+        // Points 5 et 5 bis : l'acceptation ouvre le dossier (stage, embauche ou mission)
         $stage = null;
         if ($nouveau === Candidature::STATUS_ACCEPTEE) {
             $stage = \App\Services\DossierStage::ouvrir($candidature);
@@ -349,7 +349,7 @@ class CandidatureController extends Controller
         ];
 
         return response()->json([
-            'message' => $messages[$nouveau] . ($stage ? ' Le dossier de stage est ouvert : complétez la convention.' : ''),
+            'message' => $messages[$nouveau] . ($stage ? " Le {$stage->libelle('dossier')} est ouvert : complétez la {$stage->libelle('document')}." : ''),
             'candidature' => $candidature->fresh(),
             'stage_id' => $stage?->id,
         ], 200);

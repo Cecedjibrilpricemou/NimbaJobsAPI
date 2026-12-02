@@ -59,13 +59,13 @@ class CompteController extends Controller
                     'message_entreprise' => $c->message_entreprise,
                     'cv_joint' => (bool) $c->cv,
                 ])->all();
-            // Point 5 : dossiers de stage (convention, points d'étape, évaluation)
+            // Points 5 et 5 bis : dossiers (stage, embauche, mission)
             $donnees['stages'] = \App\Models\Stage::with('offre:id,titre', 'entreprise:id,nom_entreprise', 'suivis')
                 ->where('etudiant_id', $user->id)->latest()->get()
                 ->map(fn ($s) => [
                     'offre' => $s->offre?->titre,
                     'entreprise' => $s->entreprise?->nom_entreprise,
-                    ...collect($s->toArray())->only(['statut', 'date_debut', 'date_fin', 'date_fin_effective', 'lieu', 'horaires', 'gratification', 'devise',
+                    ...collect($s->toArray())->only(['nature', 'type_contrat', 'statut', 'date_debut', 'date_fin', 'date_fin_effective', 'lieu', 'horaires', 'gratification', 'devise',
                         'missions', 'tuteur_nom', 'tuteur_fonction', 'valide_etudiant_le', 'evaluation', 'evalue_le', 'motif_annulation'])->all(),
                     'attestation_code' => \App\Models\Stage::formaterCode($s->attestation_code),
                     'points_etape' => $s->suivis->map(fn ($x) => $x->only(['titre', 'contenu', 'commentaire', 'created_at']))->all(),

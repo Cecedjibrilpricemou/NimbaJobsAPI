@@ -524,6 +524,75 @@ check('Jeton réutilisé -> 410', await call('POST', '/mot-de-passe/reinitialise
 check('Ancien mot de passe refusé', await call('POST', '/login', { body: { ...ent, espace: 'pro' } }), 401);
 check('Nouveau mot de passe accepté (code envoyé)', await call('POST', '/login', { body: { email: ent.email, password: nouveau, espace: 'pro' } }), 202);
 
+console.log('--- Emploi (confirmation d\'embauche) et freelance (fiche de mission)');
+{
+  const pdfOk = async (label, chemin, token) => {
+    const r = await fetch(API + chemin, { headers: { Authorization: `Bearer ${token}` } });
+    const octets = Buffer.from(await r.arrayBuffer());
+    const bon = r.status === 200 && octets.subarray(0, 4).toString() === '%PDF';
+    bon ? ok++ : ko++; console.log(`${bon ? '✅' : '❌'} [${r.status}] ${label} (${octets.length} octets)`);
+  };
+  /** Offre + candidature + acceptation ; renvoie le dossier ouvert */
+  const ouvrir = async (type, titre, extra = {}) => {
+    const o = await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `${titre} ${t}`, description: `Description ${titre}`,
+      duree: type === 'emploi' ? 'CDI' : '1 mois', location: 'Conakry', date_debut: today, date_fin: fin, type, ...extra } });
+    const c = await callForm('/postuler', tEtu, { offre_id: String(o.body.offre?.id), lettre_motivation: lettre, cv: pdf() });
+    const acc = await call('PUT', `/candidature/${c.body.candidature?.id}/statut`, { token: tEnt, body: { status: 'acceptee' } });
+    return acc.body?.stage_id ? (await call('GET', `/stages/${acc.body.stage_id}`, { token: tEnt })).body : null;
+  };
+
+  // ---------- Emploi
+  const emploi = await ouvrir('emploi', 'Comptable');
+  const okEmploi = emploi?.nature === 'emploi' && emploi?.type_contrat === 'CDI' && emploi?.convention?.date_fin === null
+    && emploi?.libelles?.document === "confirmation d'embauche" && Object.keys(emploi?.criteres ?? {}).length === 0;
+  okEmploi ? ok++ : ko++; console.log(`${okEmploi ? '✅' : '❌'} Emploi accepté -> dossier d'embauche (CDI repris de l'offre, sans date de fin)`);
+  const eid = emploi?.id;
+  const embauche = { type_contrat: 'CDD', date_debut: today, lieu: 'Siège, Kaloum', missions: 'Tenue de la comptabilité.',
+    tuteur_nom: 'Ibrahima Sow', tuteur_email: 'daf@exemple.com', gratification: 3000000, devise: 'GNF' };
+  check('Embauche : CDD sans date de fin refusé', await call('PUT', `/stages/${eid}/convention`, { token: tEnt, body: embauche }), 422);
+  check('Embauche : type de contrat inconnu refusé', await call('PUT', `/stages/${eid}/convention`, { token: tEnt, body: { ...embauche, type_contrat: 'Stage' } }), 422);
+  check('Embauche : CDD complété', await call('PUT', `/stages/${eid}/convention`, { token: tEnt, body: { ...embauche, date_fin: fin } }), 200);
+  check('Embauche : CDI (sans date de fin)', await call('PUT', `/stages/${eid}/convention`, { token: tEnt, body: { ...embauche, type_contrat: 'CDI' } }), 200);
+  check('Embauche : validation employeur', await call('POST', `/stages/${eid}/convention/valider`, { token: tEnt, body: { signataire: 'Ibrahima Sow, DAF' } }), 200);
+  check('Embauche : validation salarié', await call('POST', `/stages/${eid}/convention/valider`, { token: tEtu }), 200);
+  await pdfOk('Confirmation d\'embauche PDF', `/stages/${eid}/convention/pdf`, tEtu);
+  check('Emploi : pas de points d\'étape', await call('POST', `/stages/${eid}/suivis`, { token: tEtu, body: { titre: 'S1', contenu: 'x' } }), 422);
+  const finContrat = check('Emploi : fin de contrat (sans grille)', await call('POST', `/stages/${eid}/evaluation`, { token: tEnt, body: { date_fin_effective: today } }), 200);
+  const certificat = finContrat.body?.stage?.statut === 'evalue' && finContrat.body?.stage?.evaluation === null && !!finContrat.body?.stage?.attestation_code;
+  certificat ? ok++ : ko++; console.log(`${certificat ? '✅' : '❌'} Certificat de travail délivré avec un code`);
+  await pdfOk('Certificat de travail PDF', `/stages/${eid}/attestation/pdf`, tEtu);
+  const vEmploi = await call('GET', `/public/attestations/${finContrat.body?.stage?.attestation_code}`);
+  const vOk = vEmploi.body?.document === 'certificat de travail' && vEmploi.body?.type_contrat === 'CDI';
+  vOk ? ok++ : ko++; console.log(`${vOk ? '✅' : '❌'} Vérification publique : certificat de travail (CDI)`);
+
+  // ---------- Freelance
+  const mission = await ouvrir('freelance', 'Site vitrine', { salaire: 1500000, devise: 'GNF' });
+  const okMission = mission?.nature === 'mission' && mission?.libelles?.document === 'fiche de mission' && 'respect_delais' in (mission?.criteres ?? {});
+  okMission ? ok++ : ko++; console.log(`${okMission ? '✅' : '❌'} Freelance accepté -> fiche de mission (grille propre aux missions)`);
+  const mid = mission?.id;
+  const fiche = { date_debut: today, date_fin: fin, missions: 'Maquette, intégration, mise en ligne.', tuteur_nom: 'Aminata Barry', tuteur_email: 'client@exemple.com',
+    gratification: 1500000, devise: 'GNF' };
+  check('Mission : type de contrat interdit', await call('PUT', `/stages/${mid}/convention`, { token: tEnt, body: { ...fiche, type_contrat: 'CDI' } }), 422);
+  check('Mission : fiche complétée (lieu facultatif)', await call('PUT', `/stages/${mid}/convention`, { token: tEnt, body: fiche }), 200);
+  check('Mission : validation client', await call('POST', `/stages/${mid}/convention/valider`, { token: tEnt, body: { signataire: 'Aminata Barry' } }), 200);
+  check('Mission : validation prestataire', await call('POST', `/stages/${mid}/convention/valider`, { token: tEtu }), 200);
+  await pdfOk('Fiche de mission PDF', `/stages/${mid}/convention/pdf`, tEnt);
+  check('Mission : critère de stage refusé (grille de mission attendue)', await call('POST', `/stages/${mid}/evaluation`, { token: tEnt, body: {
+    date_fin_effective: today, notes: { qualite_travail: 4 }, appreciation: 'x', recommande: true } }), 422);
+  const notesMission = { qualite_livrables: 4, respect_delais: 3, communication: 4, professionnalisme: 4 };
+  const clos = check('Mission : clôture avec évaluation', await call('POST', `/stages/${mid}/evaluation`, { token: tEnt, body: {
+    date_fin_effective: today, notes: notesMission, appreciation: 'Livré à temps, très propre.', recommande: true } }), 200);
+  await pdfOk('Attestation de mission PDF', `/stages/${mid}/attestation/pdf`, tEtu);
+  const vMission = await call('GET', `/public/attestations/${clos.body?.stage?.attestation_code}`);
+  const vmOk = vMission.body?.document === 'attestation de mission';
+  vmOk ? ok++ : ko++; console.log(`${vmOk ? '✅' : '❌'} Vérification publique : attestation de mission`);
+
+  const liste = await call('GET', '/stages', { token: tEtu });
+  const natures = new Set((liste.body ?? []).map((s) => s.nature));
+  const tous = ['stage', 'emploi', 'mission'].every((n) => natures.has(n));
+  tous ? ok++ : ko++; console.log(`${tous ? '✅' : '❌'} Le candidat voit ses dossiers des trois natures`);
+}
+
 console.log('--- Offres : pays, télétravail, devise');
 const teletravail = check('Offre en télétravail sans ville', await call('POST', '/offre', { token: tEnt, body: {
   titre: `Développeur à distance ${t}`, description: 'Mission à distance', duree: '6 mois', pays: 'Sénégal', mode_travail: 'teletravail',
