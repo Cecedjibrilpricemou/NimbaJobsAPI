@@ -63,6 +63,12 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('compte', fn (Request $request) =>
             Limit::perMinute(5)->by('compte:' . ($request->user()?->id ?? $request->ip())));
 
+        // Point 4 : aperçu du CV (pendant la saisie) et fabrication du PDF (plus coûteuse)
+        RateLimiter::for('cv-apercu', fn (Request $request) =>
+            Limit::perMinute(40)->by('cv-apercu:' . ($request->user()?->id ?? $request->ip())));
+        RateLimiter::for('cv-pdf', fn (Request $request) =>
+            Limit::perMinute(10)->by('cv-pdf:' . ($request->user()?->id ?? $request->ip())));
+
         // Formulaire de contact de l'accueil : 5 messages / minute par IP
         RateLimiter::for('contact', fn (Request $request) =>
             Limit::perMinute(5)->by('contact:' . $request->ip()));

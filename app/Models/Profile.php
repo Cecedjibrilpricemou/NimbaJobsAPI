@@ -27,7 +27,11 @@ class Profile extends Model
 
     protected function casts(): array
     {
-        return ['competences' => 'array', 'date_naissance' => 'date:Y-m-d', 'alertes_email' => 'boolean', 'alertes_envoyees_le' => 'datetime'];
+        return [
+            'competences' => 'array', 'date_naissance' => 'date:Y-m-d', 'alertes_email' => 'boolean', 'alertes_envoyees_le' => 'datetime',
+            // Point 4 : contenu du CV généré
+            'experiences' => 'array', 'formations' => 'array', 'langues' => 'array', 'liens' => 'array', 'cv_genere_le' => 'datetime',
+        ];
     }
 
     /** Retire genre et date de naissance des profils joints à des candidatures (vue entreprise). */
