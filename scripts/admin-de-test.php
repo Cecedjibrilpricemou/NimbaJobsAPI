@@ -26,6 +26,10 @@ if ($action === 'creer') {
     $mdp = Str::password(20, symbols: false);
     User::updateOrCreate(['email' => $email], ['password' => Hash::make($mdp), 'role' => 'admin']);
     echo "{$email} {$mdp}";
+} elseif ($action === 'lien-alerte') {
+    // Lien de désinscription des alertes d'un compte de test (tests de bout en bout)
+    $u = User::where('email', $argv[2] ?? '')->where('email', 'like', '%@test.gn')->firstOrFail();
+    echo App\Services\AlertesOffres::lienDesinscription($u->id);
 } else {
     // Pièces KYC des entreprises de test (fichiers privés, hors base)
     User::where('email', 'like', '%@test.gn')->with('entreprise')->get()
