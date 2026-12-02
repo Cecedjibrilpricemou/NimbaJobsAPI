@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------------------
+# SonarQube Community (auto-hébergé sur le VPS) pour l'analyse de la CI.
+# Prérequis : 2 Go de RAM libres minimum, et sur le VPS (une fois) :
+#   echo "vm.max_map_count=524288" | sudo tee /etc/sysctl.d/99-sonarqube.conf
+#   sudo sysctl --system
+# Démarrer : SONAR_DB_PASSWORD='un-mot-de-passe-fort' docker compose up -d
+# Interface : http://127.0.0.1:9000 (à exposer via Nginx + HTTPS,
+# ex. sonar.votre-domaine). Identifiants initiaux admin / admin : à changer.
+# ---------------------------------------------------------------------------
+services:
+  sonarqube:
+    image: sonarqube:community
+    restart: unless-stopped
+    depends_on: [db]
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:?définir SONAR_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:9000:9000"   # pas exposé directement sur Internet
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+      - sonarqube_logs:/opt/sonarqube/logs
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:?définir SONAR_DB_PASSWORD}
+      POSTGRES_DB: sonar
+    volumes:
+      - sonarqube_db:/var/lib/postgresql/data
+
+volumes:
+  sonarqube_data:
+  sonarqube_extensions:
+  sonarqube_logs:
+  sonarqube_db:

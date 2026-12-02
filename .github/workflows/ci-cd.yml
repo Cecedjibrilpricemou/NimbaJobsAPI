@@ -1,0 +1,197 @@
+# ---------------------------------------------------------------------------
+# CI/CD de l'API (Laravel)
+#
+# Sur chaque pull request vers main et chaque push sur main :
+#   1. qualite   : syntaxe PHP + dépendances vulnérables (composer audit)
+#   2. tests     : PostgreSQL 16 de test, migrations, API démarrée, 160+ tests
+#                  de bout en bout (scripts/test-api.mjs)
+#   3. securite  : Semgrep (failles dans le code) + Gitleaks (secrets commités)
+#   4. sonarqube : analyse et "quality gate" (si SONAR_TOKEN est configuré)
+# Puis, uniquement sur push sur main et si tout est vert :
+#   5. deploiement sur le VPS (si la variable DEPLOY_ACTIVE vaut "true")
+#
+# Secrets à créer (Settings > Secrets and variables > Actions) : voir deploy/README.md
+# ---------------------------------------------------------------------------
+name: CI/CD API
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PHP_VERSION: '8.3'
+  NODE_VERSION: '22'
+
+jobs:
+  qualite:
+    name: Qualité (syntaxe, dépendances)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, pdo_pgsql, intl
+          tools: composer:v2
+          coverage: none
+      - name: Installation des dépendances
+        run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Syntaxe PHP
+        run: |
+          find app bootstrap config database routes scripts -name '*.php' -print0 \
+            | xargs -0 -n1 -P4 php -l -d display_errors=1 > /dev/null
+      - name: Dépendances vulnérables (composer audit)
+        run: composer audit --no-interaction
+
+  tests:
+    name: Tests API (PostgreSQL)
+    runs-on: ubuntu-latest
+    needs: qualite
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: gestion_stage_test
+          POSTGRES_USER: gestion_stage
+          POSTGRES_PASSWORD: ci-mot-de-passe
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U gestion_stage -d gestion_stage_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, pdo_pgsql, intl
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Installation des dépendances
+        run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Configuration de test
+        run: |
+          cp .env.example .env
+          # APP_ENV=local + MAIL_MAILER=log : les codes à 6 chiffres sont écrits
+          # dans le journal (aucun email envoyé), le script de test les y lit.
+          sed -i \
+            -e 's/^APP_ENV=.*/APP_ENV=local/' \
+            -e 's/^APP_DEBUG=.*/APP_DEBUG=false/' \
+            -e 's/^DB_HOST=.*/DB_HOST=127.0.0.1/' \
+            -e 's/^DB_PORT=.*/DB_PORT=5432/' \
+            -e 's/^DB_DATABASE=.*/DB_DATABASE=gestion_stage_test/' \
+            -e 's/^DB_USERNAME=.*/DB_USERNAME=gestion_stage/' \
+            -e 's/^DB_PASSWORD=.*/DB_PASSWORD=ci-mot-de-passe/' \
+            -e 's/^MAIL_MAILER=.*/MAIL_MAILER=log/' \
+            .env
+          php artisan key:generate --force
+          php artisan jwt:secret --force
+          php artisan migrate --force
+      - name: Démarrage de l'API
+        run: |
+          cd public
+          nohup php -d error_reporting=24575 -S 127.0.0.1:8000 \
+            ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php > ../storage/logs/serveur.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/offre > /dev/null && exit 0; sleep 1; done
+          echo "L'API n'a pas démarré"; cat ../storage/logs/serveur.log; exit 1
+      - name: Tests de bout en bout
+        env:
+          PHP_BIN: php
+          API_URL: http://127.0.0.1:8000/api
+        run: node scripts/test-api.mjs
+      - name: Journaux (en cas d'échec)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journaux-api
+          path: storage/logs/
+          retention-days: 7
+
+  securite:
+    name: Sécurité (Semgrep, Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tout l'historique : un secret supprimé reste dans git
+      - name: Semgrep (failles dans le code)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep \
+            semgrep scan --config p/php --config p/secrets --metrics=off --error \
+            --exclude vendor --exclude storage --exclude 'tests/*'
+      - name: Gitleaks (secrets dans l'historique git)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest \
+            git /repo --redact --no-banner --verbose
+
+  sonarqube:
+    name: SonarQube (quality gate)
+    runs-on: ubuntu-latest
+    needs: qualite
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: SonarQube non configuré
+        if: env.SONAR_TOKEN == '' || env.SONAR_HOST_URL == ''
+        run: |
+          echo "::warning::SonarQube ignoré : ajoutez les secrets SONAR_TOKEN et SONAR_HOST_URL (voir deploy/README.md)."
+      - name: Analyse SonarQube
+        if: env.SONAR_TOKEN != '' && env.SONAR_HOST_URL != ''
+        uses: SonarSource/sonarqube-scan-action@v5
+        with:
+          args: -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
+
+  deploiement:
+    name: Déploiement (VPS)
+    runs-on: ubuntu-latest
+    needs: [tests, securite, sonarqube]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ACTIVE == 'true'
+    environment: production
+    concurrency:
+      group: deploiement-api
+      cancel-in-progress: false
+    env:
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH_API || '/var/www/emploistage/api' }}
+      RELEASE: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, pdo_pgsql, intl
+          tools: composer:v2
+          coverage: none
+      - name: Paquet de production (sans outils de développement)
+        run: composer install --no-dev --no-interaction --no-progress --prefer-dist --optimize-autoloader
+      - name: Clé SSH du VPS
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          printf 'Host vps\n  HostName %s\n  User %s\n  Port %s\n  IdentityFile ~/.ssh/id_deploy\n' \
+            "${{ secrets.VPS_HOST }}" "${{ secrets.VPS_USER }}" "${{ secrets.VPS_PORT || '22' }}" > ~/.ssh/config
+      - name: Envoi de la nouvelle version
+        run: |
+          ssh vps "mkdir -p '$DEPLOY_PATH/releases/$RELEASE'"
+          rsync -az --delete \
+            --exclude '/.git' --exclude '/.github' --exclude '/.env' --exclude '/storage' \
+            --exclude '/tests' --exclude '/node_modules' --exclude '/_sauvegarde_*' \
+            ./ "vps:$DEPLOY_PATH/releases/$RELEASE/"
+      - name: Activation (migrations, caches, bascule)
+        run: ssh vps "bash '$DEPLOY_PATH/releases/$RELEASE/deploy/deploy-api.sh' '$DEPLOY_PATH' '$RELEASE' '${{ vars.PHP_FPM_SERVICE }}'"
