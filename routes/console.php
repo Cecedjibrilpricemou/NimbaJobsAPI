@@ -31,3 +31,10 @@ Artisan::command('kyc:purger {--jours=90}', function () {
 
 // Emails en échec définitif : conservés 7 jours pour diagnostic, puis supprimés
 \Illuminate\Support\Facades\Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:30');
+
+// Alertes email : nouvelles offres correspondant au profil, une fois par jour
+Artisan::command('alertes:envoyer', function () {
+    $n = \App\Services\AlertesOffres::envoyer();
+    $this->info("{$n} alerte(s) mise(s) en file d'envoi.");
+})->purpose("Envoie aux candidats les nouvelles offres qui correspondent à leur profil");
+\Illuminate\Support\Facades\Schedule::command('alertes:envoyer')->dailyAt('07:15')->withoutOverlapping();

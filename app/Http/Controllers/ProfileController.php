@@ -32,6 +32,7 @@ class ProfileController extends Controller
             'competences.*' => 'nullable|string|max:40', // les cases vides sont ignorées au nettoyage
             'disponibilite' => 'sometimes|nullable|string|max:100',
             'presentation'  => 'sometimes|nullable|string|max:1500',
+            'alertes_email' => 'sometimes|boolean',
             // Un changement de type exige les informations du nouveau type
             ...ProfilCandidat::regles($type, $creation || $typeChange),
         ];

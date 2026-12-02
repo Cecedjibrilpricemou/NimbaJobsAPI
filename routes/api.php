@@ -63,6 +63,9 @@ Route::middleware('throttle:otp')->group(function () {
 });
 
 // Offres affichées sur la page d'accueil (consultation libre)
+// Alertes d'offres : désinscription par le lien de l'email (signé, sans connexion)
+Route::post('alertes/desinscription/{user}', [\App\Http\Controllers\RecommandationController::class, 'desinscrire'])
+    ->whereNumber('user')->middleware(['signed:relative', 'throttle:10,1'])->name('alertes.desinscription');
 // Surveillance : base et file des emails (pour Uptime Kuma)
 Route::get('sante', \App\Http\Controllers\SanteController::class)->middleware('throttle:30,1')->name('sante');
 Route::get('offre', [OffreController::class, 'index'])->name('offres.index');
@@ -125,6 +128,8 @@ Route::middleware('auth:api')->group(function () {
      | 3. ROUTES ÉTUDIANT
      * ------------------------------------------------------------------ */
     Route::middleware('etudiant')->group(function () {
+        // Offres recommandées selon le profil (même calcul que les alertes email)
+        Route::get('recommandations', [\App\Http\Controllers\RecommandationController::class, 'index'])->name('recommandations');
         Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
         Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
 

@@ -27,7 +27,7 @@ class Profile extends Model
 
     protected function casts(): array
     {
-        return ['competences' => 'array', 'date_naissance' => 'date:Y-m-d'];
+        return ['competences' => 'array', 'date_naissance' => 'date:Y-m-d', 'alertes_email' => 'boolean', 'alertes_envoyees_le' => 'datetime'];
     }
 
     /** Retire genre et date de naissance des profils joints à des candidatures (vue entreprise). */

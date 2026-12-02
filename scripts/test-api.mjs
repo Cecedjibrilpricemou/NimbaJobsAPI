@@ -17,6 +17,7 @@ const API = process.env.API_URL ?? 'http://127.0.0.1:8000/api';
 // --- L'admin des tests est un compte JETABLE (scripts/admin-de-test.php) :
 //     on ne dépend pas du vrai compte administrateur.
 const PHP = process.env.PHP_BIN ?? 'C:\\php85\\php.exe';
+const adminDeTestArgs = (args) => execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('./admin-de-test.php', import.meta.url)), ...args], { encoding: 'utf8' }).trim();
 const adminDeTest = (action) => execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('./admin-de-test.php', import.meta.url)), action], { encoding: 'utf8' }).trim();
 const [ADMIN_EMAIL, ADMIN_PASSWORD] = adminDeTest('creer').split(' ');
 process.on('exit', () => { try { adminDeTest('supprimer'); } catch { /* déjà supprimé */ } });
@@ -222,6 +223,7 @@ check('Admin sur le portail candidat -> réponse neutre 401', await call('POST',
 check('Candidat sur le back-office -> réponse neutre 401', await call('POST', '/login', { body: { ...etu2, espace: 'admin' } }), 401);
 const tEnt = logEnt.body.access_token;
 const today = new Date().toISOString().slice(0, 10);
+const fin = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
 const offre = check('Créer une offre', await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
   titre: `Stage développeur ${t}`, description: 'Stage de test', duree: '3 mois',
   location: 'Conakry', date_debut: today, date_fin: today,
@@ -320,6 +322,34 @@ check('Modifier le profil créé à l\'inscription', await call('PUT', '/profile
 check('Profil : modifier un seul champ avec une valeur invalide -> refusé', await call('PUT', '/profile', { token: tEtu, body: { niveau_etude: 'Bac' } }), 422);
 check('Profil : genre invalide -> refusé', await call('PUT', '/profile', { token: tEtu, body: { sexe: 'X' } }), 422);
 const prof = check('Lire le profil', await call('GET', '/profile', { token: tEtu }), 200);
+
+console.log('--- Offres recommandées et alertes email');
+const offreReco = check('Offre en informatique au Sénégal', await call('POST', '/offre', { token: tEnt, body: {
+  titre: `Stage en génie informatique ${t}`, description: 'Développement web et mobile', duree: '6 mois', pays: 'Sénégal',
+  mode_travail: 'sur_site', location: 'Dakar', domaine: 'Informatique', date_debut: today, date_fin: fin, type: 'stage',
+} }), 201);
+await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `Comptable confirmé ${t}`, description: 'Tenue de la comptabilité',
+  duree: 'CDI', location: 'Conakry', domaine: 'Finance', date_debut: today, date_fin: fin, type: 'emploi' } });
+const recos = check('Étudiant -> offres recommandées', await call('GET', '/recommandations', { token: tEtu }), 200);
+const listeReco = recos.body?.recommandations ?? [];
+const recoInfo = listeReco.find((r) => r.offre.id === offreReco.body?.offre?.id);
+const recoOk = recoInfo && recoInfo.raisons.includes('Dans votre pays') && !listeReco.some((r) => r.offre.titre.startsWith('Comptable confirmé'));
+recoOk ? ok++ : ko++; console.log(`${recoOk ? '✅' : '❌'} Offre pertinente proposée avec ses raisons (${recoInfo?.raisons.join(', ')}), hors sujet écartée`);
+check('Entreprise -> recommandations refusées', await call('GET', '/recommandations', { token: tEnt }), 403);
+const sortie1 = execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('../artisan', import.meta.url)), 'alertes:envoyer'], { encoding: 'utf8' });
+const alerteRecue = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).some((l) => l.includes(`To: ${etu.email}`))
+  && readFileSync(JOURNAL, 'utf8').includes(`Stage en génie informatique ${t}`);
+alerteRecue ? ok++ : ko++; console.log(`${alerteRecue ? '✅' : '❌'} Alerte email envoyée avec l'offre (${sortie1.trim()})`);
+const sortie2 = execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('../artisan', import.meta.url)), 'alertes:envoyer'], { encoding: 'utf8' });
+const pasDeDoublon = /^0 alerte/.test(sortie2.trim());
+pasDeDoublon ? ok++ : ko++; console.log(`${pasDeDoublon ? '✅' : '❌'} Pas de second email pour les mêmes offres (${sortie2.trim()})`);
+const lien = new URL(adminDeTestArgs(['lien-alerte', etu.email]));
+const u = lien.searchParams.get('u'), signature = lien.searchParams.get('signature');
+check('Désinscription avec un lien falsifié -> refusée', await call('POST', `/alertes/desinscription/${u}?signature=faux`), 403);
+check('Désinscription des alertes (lien de l\'email)', await call('POST', `/alertes/desinscription/${u}?signature=${signature}`), 200);
+const apres = await call('GET', '/recommandations', { token: tEtu });
+apres.body?.alertes_email === false ? ok++ : ko++; console.log(`${apres.body?.alertes_email === false ? '✅' : '❌'} Alertes désactivées`);
+check('Réactiver les alertes depuis le profil', await call('PUT', '/profile', { token: tEtu, body: { alertes_email: true } }), 200);
 const infosOk = prof.body.date_naissance === '2003-05-12' && prof.body.pays === 'Sénégal' && prof.body.faculte === 'Faculté des sciences' && prof.body.type_profil === 'etudiant';
 infosOk ? ok++ : ko++; console.log(`${infosOk ? '✅' : '❌'} Pays, faculté et type enregistrés`);
 if (prof.body.telephone === '+224 620 00 00 00') { ok++; console.log('✅ Téléphone conservé avec le +224'); }
@@ -348,7 +378,6 @@ console.log('--- Priorité 2 : types d\'offre, pages publiques, suivi, CV de pro
 check('Type d\'offre inconnu refusé', await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
   titre: 'X', description: 'X', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: today, type: 'benevolat',
 } }), 422);
-const fin = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
 const offreAlt = check('Créer une offre d\'alternance', await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
   titre: `Alternance comptable ${t}`, description: 'Alternance de test', duree: '12 mois', location: 'Conakry',
   date_debut: today, date_fin: fin, type: 'alternance', domaine: 'Finance', niveau_requis: 'Bac+2',
