@@ -102,6 +102,8 @@ const etu = {
   prenom: 'Aïssata', nom: 'Camara', sexe: 'Féminin', date_naissance: '2003-05-12', telephone: '+221 77 000 00 00',
   etablissement: `Université Cheikh Anta Diop ${t}`, faculte: 'Faculté des sciences', filiere: 'Informatique', niveau_etude: 'Master 1',
 };
+// Offres : pays et mode de travail (obligatoires)
+const LIEU = { pays: 'Guinée', mode_travail: 'sur_site' };
 const ent = {
   email: `entreprise.${t}@test.gn`, password: 'MotDePasse123', cgu: true,
   nom_entreprise: `Entreprise Test ${t}`, contact: `+224 6${String(t).slice(-8)}`,
@@ -220,7 +222,7 @@ check('Admin sur le portail candidat -> réponse neutre 401', await call('POST',
 check('Candidat sur le back-office -> réponse neutre 401', await call('POST', '/login', { body: { ...etu2, espace: 'admin' } }), 401);
 const tEnt = logEnt.body.access_token;
 const today = new Date().toISOString().slice(0, 10);
-const offre = check('Créer une offre', await call('POST', '/offre', { token: tEnt, body: {
+const offre = check('Créer une offre', await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
   titre: `Stage développeur ${t}`, description: 'Stage de test', duree: '3 mois',
   location: 'Conakry', date_debut: today, date_fin: today,
 } }), 201);
@@ -280,7 +282,7 @@ const admVoit = JSON.stringify(ficheAdm.body).includes('date_naissance');
 admVoit ? ok++ : ko++; console.log(`${admVoit ? '✅' : '❌'} L'admin voit la date de naissance`);
 
 console.log('--- Offre expirée (lot 2 : statut calculé avec date_fin)');
-const offreExp = check('Créer une offre déjà terminée', await call('POST', '/offre', { token: tEnt, body: {
+const offreExp = check('Créer une offre déjà terminée', await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
   titre: `Stage expiré ${t}`, description: 'Ancienne offre', duree: '1 mois',
   location: 'Kindia', date_debut: '2025-01-01', date_fin: '2025-02-01',
 } }), 201);
@@ -343,11 +345,11 @@ check('Admin -> supprimer le logo', await call('DELETE', '/parametres/logo', { t
 check('Restauration des paramètres d\'origine', await call('PUT', '/parametres', { token: tAdm, body: origine }), 200);
 
 console.log('--- Priorité 2 : types d\'offre, pages publiques, suivi, CV de profil');
-check('Type d\'offre inconnu refusé', await call('POST', '/offre', { token: tEnt, body: {
+check('Type d\'offre inconnu refusé', await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
   titre: 'X', description: 'X', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: today, type: 'benevolat',
 } }), 422);
 const fin = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
-const offreAlt = check('Créer une offre d\'alternance', await call('POST', '/offre', { token: tEnt, body: {
+const offreAlt = check('Créer une offre d\'alternance', await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
   titre: `Alternance comptable ${t}`, description: 'Alternance de test', duree: '12 mois', location: 'Conakry',
   date_debut: today, date_fin: fin, type: 'alternance', domaine: 'Finance', niveau_requis: 'Bac+2',
 } }), 201);
@@ -401,7 +403,7 @@ nettoye ? ok++ : ko++; console.log(`${nettoye ? '✅' : '❌'} Infos étudiantes
 const compOk = JSON.stringify(prof2.body.competences) === '["Excel","Comptabilité"]';
 compOk ? ok++ : ko++; console.log(`${compOk ? '✅' : '❌'} Compétences nettoyées : ${JSON.stringify(prof2.body.competences)}`);
 check('Profil : retirer son CV', await call('DELETE', '/profile/cv', { token: tEtu }), 200);
-const offre3 = await call('POST', '/offre', { token: tEnt, body: {
+const offre3 = await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
   titre: `Emploi ${t}`, description: 'Test', duree: 'CDI', location: 'Conakry', date_debut: today, date_fin: fin, type: 'emploi',
 } });
 check('Postuler sans fichier ni CV de profil -> refusé', await call('POST', '/postuler', { token: tEtu, body: {
@@ -447,6 +449,28 @@ if (reinit.body?.espace === 'pro') { ok++; console.log('✅ Retour vers le porta
 check('Jeton réutilisé -> 410', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: 'Autre-mdp-2026', password_confirmation: 'Autre-mdp-2026' } }), 410);
 check('Ancien mot de passe refusé', await call('POST', '/login', { body: { ...ent, espace: 'pro' } }), 401);
 check('Nouveau mot de passe accepté (code envoyé)', await call('POST', '/login', { body: { email: ent.email, password: nouveau, espace: 'pro' } }), 202);
+
+console.log('--- Offres : pays, télétravail, devise');
+const teletravail = check('Offre en télétravail sans ville', await call('POST', '/offre', { token: tEnt, body: {
+  titre: `Développeur à distance ${t}`, description: 'Mission à distance', duree: '6 mois', pays: 'Sénégal', mode_travail: 'teletravail',
+  salaire: 250000, devise: 'XOF', date_debut: today, date_fin: fin, type: 'freelance',
+} }), 201);
+const tt = teletravail.body?.offre ?? {};
+const ttOk = tt.mode_travail === 'teletravail' && tt.pays === 'Sénégal' && tt.devise === 'XOF' && !tt.location;
+ttOk ? ok++ : ko++; console.log(`${ttOk ? '✅' : '❌'} Pays, mode et devise enregistrés`);
+check('Offre sur site sans ville -> refusée', await call('POST', '/offre', { token: tEnt, body: {
+  titre: `Sans ville ${t}`, description: 'X', duree: '1 mois', pays: 'Sénégal', mode_travail: 'sur_site', date_debut: today, date_fin: fin,
+} }), 422);
+check('Offre : pays inconnu, mode inconnu, salaire sans devise -> refusée', await call('POST', '/offre', { token: tEnt, body: {
+  titre: `Invalide ${t}`, description: 'X', duree: '1 mois', location: 'X', pays: 'Atlantide', mode_travail: 'lune', salaire: 1000, date_debut: today, date_fin: fin,
+} }), 422);
+const publiques = await call('GET', '/offre');
+const visible = (publiques.body ?? []).some((o) => o.id === tt.id);
+visible ? ok++ : ko++; console.log(`${visible ? '✅' : '❌'} Offre visible tant que l'entreprise est validée`);
+check('Admin -> suspendre l\'entreprise', await call('PUT', `/refuserentreprise/${userEnt?.id}`, { token: tAdm, body: { motif: 'Test de suspension' } }), 200);
+const apresRefus = await call('GET', '/offre');
+const cachee = !(apresRefus.body ?? []).some((o) => o.entreprise_id === tt.entreprise_id);
+cachee ? ok++ : ko++; console.log(`${cachee ? '✅' : '❌'} Offres d'une entreprise suspendue retirées de la liste publique`);
 
 console.log('--- Données personnelles : export et suppression du compte');
 const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);

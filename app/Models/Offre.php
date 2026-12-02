@@ -17,6 +17,28 @@ class Offre extends Model
     /** Types d'offres (priorité 2 : pas seulement des stages) */
     public const TYPES = ['stage', 'emploi', 'alternance', 'freelance'];
 
+    /** Mode de travail */
+    public const MODES = ['sur_site', 'hybride', 'teletravail'];
+
+    /** Devises acceptées pour la rémunération (codes ISO 4217) */
+    public const DEVISES = [
+        'XOF', 'XAF', 'GNF', 'NGN', 'GHS', 'KES', 'MAD', 'DZD', 'TND', 'EGP', 'ZAR', 'CDF', 'RWF', 'UGX', 'TZS',
+        'ETB', 'MGA', 'MRU', 'SLE', 'LRD', 'GMD', 'CVE', 'BIF', 'DJF', 'ERN', 'SZL', 'LSL', 'NAD', 'BWP', 'MWK',
+        'MZN', 'ZMW', 'AOA', 'KMF', 'MUR', 'SCR', 'SDG', 'SSP', 'SOS', 'LYD', 'STN', 'EUR', 'USD',
+    ];
+
+    /** Règles communes à la création et à la modification d'une offre */
+    public static function reglesLieu(): array
+    {
+        return [
+            'pays' => ['required', \Illuminate\Validation\Rule::in(\App\Support\ProfilCandidat::PAYS)],
+            'mode_travail' => ['required', \Illuminate\Validation\Rule::in(self::MODES)],
+            // En télétravail la ville est facultative
+            'location' => 'required_unless:mode_travail,teletravail|nullable|string|max:255',
+            'devise' => ['required_with:salaire', 'nullable', \Illuminate\Validation\Rule::in(self::DEVISES)],
+        ];
+    }
+
     protected $fillable = [
         'entreprise_id',
         'titre',
@@ -25,7 +47,10 @@ class Offre extends Model
         'niveau_requis',
         'description',
         'location',
+        'pays',
+        'mode_travail',
         'salaire',
+        'devise',
         'statut',
         'duree',
         'date_fin',
