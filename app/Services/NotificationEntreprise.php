@@ -21,7 +21,7 @@ class NotificationEntreprise
     }
 
     /** @return bool true si l'email est parti */
-    public static function envoyer(Entreprise $entreprise, string $statut, ?string $motif = null): bool
+    public static function envoyer(Entreprise $entreprise, string $statut, ?string $motif = null, array $aCorriger = []): bool
     {
         $user = $entreprise->user;
         if (!$user) {
@@ -34,6 +34,7 @@ class NotificationEntreprise
                 ParametresSite::tous()['nom_plateforme'] ?? config('app.name'),
                 self::lienConnexion($user->email),
                 $motif,
+                $aCorriger,
             ));
             return true;
         } catch (\Throwable $e) {

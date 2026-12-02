@@ -22,7 +22,20 @@ class Entreprise extends Model
         'instagram',
         'logo',
         'favicon',
+        // KYC
+        'forme_juridique', 'rccm', 'nif', 'numero_agrement', 'adresse_siege', 'site_web',
+        'resp_prenom', 'resp_nom', 'resp_fonction', 'resp_email', 'resp_telephone', 'resp_representant_legal',
+        'decide_par', 'decide_le', 'motif_decision', 'soumis_le',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'resp_representant_legal' => 'boolean',
+            'decide_le' => 'datetime',
+            'soumis_le' => 'datetime',
+        ];
+    }
 
     public function user()
     {
@@ -31,6 +44,26 @@ class Entreprise extends Model
     public function offres()
     {
         return $this->hasMany(Offre::class);
+    }
+
+    public function documents()
+    {
+        return $this->hasMany(DocumentEntreprise::class);
+    }
+
+    public function historique()
+    {
+        return $this->hasMany(HistoriqueKyc::class)->latest('created_at');
+    }
+
+    /** Trace une étape du dossier (auteur : utilisateur connecté, sinon aucun). */
+    public function tracer(string $action, ?string $details = null, ?int $auteurId = null): void
+    {
+        $this->historique()->create([
+            'action'  => $action,
+            'details' => $details,
+            'user_id' => $auteurId ?? auth()->id(),
+        ]);
     }
 
 }

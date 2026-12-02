@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Services\OtpConnexionService;
 use App\Services\NotificationEntreprise;
+use App\Support\Kyc;
+use Illuminate\Validation\Rule;
 
 class AuthController extends Controller
 {
@@ -166,21 +168,12 @@ class AuthController extends Controller
             return response()->json(['error' => $message, 'espace_attendu' => $espaceDuCompte], 403);
         }
 
-        // Une entreprise ne peut se connecter qu'une fois validée par l'admin.
-        if ($user->role === 'entreprise') {
-            $statut = $user->entreprise?->statut; // "?->" : pas de crash si la fiche manque
-
-            if ($statut !== 'valider') {
-                Auth::logout(); // invalide le token qui vient d'être généré
-
-                $message = $statut === 'annuler'
-                    ? "Votre demande d'inscription a été refusée. Contactez l'administrateur pour plus d'informations."
-                    : "Votre compte est en cours de validation par l'administrateur. Vous serez informé dès son activation.";
-
-                // "error" (et non "message") : c'est la clé lue par le front
-                // pour afficher l'erreur sous le champ email.
-                return response()->json(['error' => $message, 'statut' => $statut], 403);
-            }
+        // KYC : une entreprise non encore validée peut se connecter, mais
+        // n'accède qu'à "Mon dossier" (pièces, suivi) ; publier reste réservé
+        // aux comptes validés (middleware "entreprise" / "adminentreprise").
+        if ($user->role === 'entreprise' && !$user->entreprise) {
+            Auth::logout();
+            return response()->json(['error' => 'Compte entreprise incomplet. Contactez l\'administrateur.'], 403);
         }
 
         // Double authentification : le mot de passe est bon, mais le jeton
@@ -239,9 +232,9 @@ class AuthController extends Controller
         $user = $otp->user;
         $otp->delete(); // code à usage unique
 
-        // Le statut a pu changer entre les deux étapes (ex. entreprise suspendue)
-        if ($user->role === 'entreprise' && $user->entreprise?->statut !== 'valider') {
-            return response()->json(['error' => "Votre compte entreprise n'est pas actif.", 'recommencer' => true], 403);
+        // Code reçu par email et saisi : l'adresse est vérifiée
+        if (!$user->email_verified_at) {
+            $user->forceFill(['email_verified_at' => now()])->save();
         }
 
         $token = Auth::login($user);
@@ -252,7 +245,9 @@ class AuthController extends Controller
             'token_type' => 'bearer',
             'expires_in' => Auth::factory()->getTTL() * 60,
             'role' => $user->role,
-            'email' => $user->email
+            'email' => $user->email,
+            // Entreprise : "valider" donne accès à l'espace pro, sinon seulement à "Mon dossier"
+            'statut_entreprise' => $user->role === 'entreprise' ? $user->entreprise?->statut : null,
         ], 200);
     }
 
@@ -334,100 +329,91 @@ class AuthController extends Controller
             'expires_in' => Auth::factory()->getTTL() * 60
         ]);
     }
+    /**
+     * Inscription d'une entreprise — KYC.
+     *  - informations légales (forme juridique, RCCM / NIF ou agrément, siège)
+     *    et responsable du compte (nom, prénom, fonction, email, téléphone) ;
+     *  - le compte est créé en "brouillon" : l'entreprise vérifie son email
+     *    (code à 6 chiffres), puis dépose ses pièces dans "Mon dossier" et
+     *    le soumet ; l'admin l'examine avant de l'activer.
+     * Réponse identique à la connexion (challenge du code) : le front enchaîne
+     * sur la page de saisie du code.
+     */
     public function registerEntreprise(Request $request)
     {
-        
-        // 1. Validation des données de l'entreprise
-        $validator = Validator::make($request->all(), [
-            'nom_entreprise' => 'required|string|max:255',
-            'contact' => 'required|string|max:255|unique:entreprises,contact',
-            'email' => 'required|string|email|max:255|unique:users',
-            'secteur_activite' => 'required|string',
-            'password' => 'required|string|min:8',
-            'description' => 'nullable|string',
-            'logo' => 'nullable|string',
-            'linkedin' => 'nullable|url',
-            'facebook' => 'nullable|url',
-            'instagram' => 'nullable|url',
-            'favicon' => 'nullable|string',
+        $forme = $request->input('forme_juridique');
+        $donnees = $request->validate([
+            'nom_entreprise'   => 'required|string|max:255',
+            'forme_juridique'  => ['required', Rule::in(array_keys(Kyc::FORMES))],
+            'secteur_activite' => 'required|string|max:100',
+            'localisation'     => 'required|string|max:100',
+            'adresse_siege'    => 'required|string|max:255',
+            'site_web'         => 'nullable|url|max:255',
+            'contact'          => ['required', 'string', 'max:20', 'regex:/^\+?[0-9 ]{8,20}$/', 'unique:entreprises,contact'],
+            'rccm'             => [Rule::requiredIf(!in_array($forme, ['ong', 'public'], true)), 'nullable', 'string', 'max:60', Kyc::REGLE_IDENTIFIANT, 'unique:entreprises,rccm'],
+            'nif'              => [Rule::requiredIf(!in_array($forme, ['ong', 'public'], true)), 'nullable', 'string', 'max:30', Kyc::REGLE_IDENTIFIANT, 'unique:entreprises,nif'],
+            'numero_agrement'  => [Rule::requiredIf($forme === 'ong'), 'nullable', 'string', 'max:60', Kyc::REGLE_IDENTIFIANT, 'unique:entreprises,numero_agrement'],
+            'resp_prenom'      => 'required|string|max:100',
+            'resp_nom'         => 'required|string|max:100',
+            'resp_fonction'    => 'required|string|max:100',
+            'resp_email'       => 'required|email|max:255',
+            'resp_telephone'   => ['required', 'string', 'max:20', 'regex:/^\+?[0-9 ]{8,20}$/'],
+            'resp_representant_legal' => 'required|boolean',
+            'email'            => 'required|string|email|max:255|unique:users',
+            'password'         => 'required|string|min:8',
         ], [
-             // Messages personnalisés pour les règles de validation
-            'nom_entreprise.required' => 'Le nom complet est obligatoire.',
-            'nom_entreprise.string' => 'Le nom complet doit être une chaîne de caractères.',
-            'nom_entreprise.max' => 'Le nom complet ne doit pas dépasser 255 caractères.',
-
-            'contact.unique' => 'Ce contact  est déjà utilisé.',
-            'contact.string' => 'Le contact doit être une chaîne de caractères.',
-            'contact.max' => 'Le contact ne doit pas dépasser 255 caractères.',
-
-            'email.required' => 'L\'adresse email est obligatoire.',
-            'email.string' => 'L\'email doit être une chaîne de caractères.',
-            'email.email' => 'Veuillez saisir une adresse email valide.',
-            'email.unique' => 'Cet email est déjà enregistré.',
-            'email.max' => 'L\'email ne doit pas dépasser 255 caractères.',
-
-            'password.required' => 'Le mot de passe est obligatoire.',
-            'password.string' => 'Le mot de passe doit être une chaîne de caractères.',
-            'password.min' => 'Le mot de passe doit contenir au moins 8 caractères.',
-
-            'secteur_activite.required' => 'Le secteur d\'activite de l\'entreprise est obligatoire.',
-            'secteur_activite.string' => 'Le secteur d\'activite doit être une chaîne de caractères.',
-            'description.string'        => 'La description doit être une chaîne de caractères.',
-            'logo.string'               => 'Le logo doit être une chaîne de caractères.',
-            'linkedin.url'              => 'Le lien LinkedIn doit être une URL valide.',
-            'facebook.url'              => 'Le lien Facebook doit être une URL valide.',
-            'instagram.url'             => 'Le lien Instagram doit être une URL valide.',
-            'favicon.string'            => 'Le favicon doit être une chaîne de caractères.',
+            'rccm.unique'            => 'Ce numéro RCCM est déjà utilisé par une entreprise inscrite.',
+            'nif.unique'             => 'Ce NIF est déjà utilisé par une entreprise inscrite.',
+            'numero_agrement.unique' => 'Ce numéro d\'agrément est déjà utilisé.',
+            'contact.unique'         => 'Ce numéro de téléphone est déjà utilisé.',
+            'email.unique'           => 'Cet email est déjà enregistré.',
+            'rccm.required'          => 'Le numéro RCCM est obligatoire pour cette forme juridique.',
+            'nif.required'           => 'Le NIF est obligatoire pour cette forme juridique.',
+            'numero_agrement.required' => 'Le numéro d\'agrément est obligatoire pour une ONG ou une association.',
+            'rccm.regex'             => 'Numéro RCCM invalide (lettres, chiffres, points, tirets ou barres obliques).',
+            'nif.regex'              => 'NIF invalide (lettres, chiffres, points, tirets ou barres obliques).',
         ]);
-        
-        if ($validator->fails()) {
-            return response()->json($validator->errors(), 400);
-        }
-       try{
-            DB::beginTransaction(); // Démarre une transaction
 
-            // 2. Création de l'utilisateur avec le rôle "entreprise"
+        try {
+            DB::beginTransaction();
+
             $user = User::create([
-                'email' => $request->email,
-                'password' => Hash::make($request->password),
-                'role' => 'entreprise',
+                'email'    => $donnees['email'],
+                'password' => Hash::make($donnees['password']),
+                'role'     => 'entreprise',
             ]);
 
-            // 3. Création du profil spécifique Entreprise
             $entreprise = Entreprise::create([
+                ...collect($donnees)->except(['email', 'password'])->all(),
                 'user_id' => $user->id,
-                'description' => $request->description,
-                'contact' => $request->contact,
-                'logo' => $request->logo,
-                'nom_entreprise' => $request->nom_entreprise,
-                'linkedin' => $request->linkedin,
-                'facebook' => $request->facebook,
-                'instagram' => $request->instagram,
-                'favicon' => $request->favicon,
-                'localisation' => $request->adresse ?? $request->localisation,
-                'secteur_activite' => $request->secteur_activite,
+                'statut'  => 'brouillon', // dossier pas encore soumis
             ]);
+            $entreprise->tracer('inscription', 'Compte créé, dossier à compléter.', $user->id);
 
-            DB::commit(); // Valide la transaction si tout a réussi
-
-            // Email "inscription reçue, vérification en cours"
-            NotificationEntreprise::envoyer($entreprise, 'en_cours');
-
-            // SÉCURITÉ : on ne délivre PAS de token ici. Le compte doit d'abord
-            // être validé par l'admin ; l'entreprise se connectera ensuite via /login.
-            return response()->json([
-                'message' => "Inscription effectuée. Votre compte sera activé après validation par l'administrateur.",
-                'statut' => 'en_cours',
-            ], 201);
-        }
-        catch (\Exception $e) {
-            // Annule toutes les créations en cas d'erreur
+            DB::commit();
+        } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Inscription entreprise échouée', ['exception' => $e]);
-            return response()->json([
-                'message' => "Erreur lors de l'enregistrement. Veuillez réessayer.",
-            ], 500);
+            return response()->json(['message' => "Erreur lors de l'enregistrement. Veuillez réessayer."], 500);
         }
+
+        // Vérification de l'email : même code à 6 chiffres que la connexion
+        try {
+            $challenge = $this->otp->demarrer($user);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json([
+                'message' => "Compte créé, mais le code n'a pas pu être envoyé. Connectez-vous depuis l'espace professionnel pour en recevoir un.",
+            ], 201);
+        }
+
+        return response()->json([
+            'message'      => 'Compte créé. Saisissez le code envoyé par email pour continuer.',
+            'otp_requis'   => true,
+            'challenge'    => $challenge,
+            'email_masque' => OtpConnexionService::masquerEmail($user->email),
+            'expire_dans'  => OtpConnexionService::DUREE_MINUTES * 60,
+            'renvoi_dans'  => OtpConnexionService::DELAI_RENVOI_SECONDES,
+        ], 201);
     }
-    
 }

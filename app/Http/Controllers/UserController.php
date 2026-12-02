@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Candidature;
 use App\Models\Entreprise;
 use App\Services\NotificationEntreprise;
+use App\Http\Controllers\KycAdminController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -114,6 +115,11 @@ class UserController extends Controller
             \Illuminate\Support\Facades\Storage::disk('local')->delete($cvProfil);
         }
 
+        // KYC : pièces justificatives de l'entreprise (fichiers privés)
+        if ($user->entreprise) {
+            \Illuminate\Support\Facades\Storage::disk('local')->deleteDirectory('kyc/'.$user->entreprise->id);
+        }
+
         $user->delete();
 
         return response()->json(['message' => 'Utilisateur supprimé avec succès'], 200);
@@ -146,9 +152,18 @@ public function validerentreprise($id)
         ], 409);
     }
 
+    // KYC : seul un dossier soumis, dont toutes les pièces obligatoires sont
+    // conformes, peut être validé.
+    if (!in_array($entreprise->statut, ['en_cours', 'a_completer'], true)) {
+        return response()->json(['message' => "Le dossier de cette entreprise n'a pas encore été soumis."], 409);
+    }
+    if (!KycAdminController::piecesValidees($entreprise)) {
+        return response()->json(['message' => 'Toutes les pièces obligatoires doivent être marquées « conformes » avant la validation.'], 422);
+    }
+
     // ✅ Mise à jour du statut
-    $entreprise->statut = 'valider';
-    $entreprise->save();
+    $entreprise->update(['statut' => 'valider', 'decide_par' => Auth::id(), 'decide_le' => now(), 'motif_decision' => null]);
+    $entreprise->tracer('validee');
 
     // Email à l'entreprise avec le lien de connexion de l'espace professionnel
     $emailEnvoye = NotificationEntreprise::envoyer($entreprise, 'valider');
@@ -192,9 +207,10 @@ public function refuserentreprise(Request $request, $id)
     // Motif facultatif, repris dans l'email envoyé à l'entreprise
     $donnees = $request->validate(['motif' => 'nullable|string|max:1000']);
 
-    // Mise à jour du statut
-    $entreprise->statut = 'annuler';
-    $entreprise->save();
+    // Mise à jour du statut (décision tracée)
+    $entreprise->update(['statut' => 'annuler', 'decide_par' => Auth::id(), 'decide_le' => now(),
+                         'motif_decision' => $donnees['motif'] ?? null]);
+    $entreprise->tracer('refusee', $donnees['motif'] ?? null);
 
     $emailEnvoye = NotificationEntreprise::envoyer($entreprise, 'annuler', $donnees['motif'] ?? null);
 

@@ -27,6 +27,9 @@ if ($action === 'creer') {
     User::updateOrCreate(['email' => $email], ['password' => Hash::make($mdp), 'role' => 'admin']);
     echo "{$email} {$mdp}";
 } else {
+    // Pièces KYC des entreprises de test (fichiers privés, hors base)
+    User::where('email', 'like', '%@test.gn')->with('entreprise')->get()
+        ->each(fn ($u) => $u->entreprise && Illuminate\Support\Facades\Storage::disk('local')->deleteDirectory('kyc/'.$u->entreprise->id));
     $n = User::where('email', 'like', '%@test.gn')->delete();
     echo "{$n} compte(s) de test supprimé(s)\n";
 }
