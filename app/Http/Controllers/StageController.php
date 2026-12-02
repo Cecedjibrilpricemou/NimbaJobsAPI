@@ -12,11 +12,12 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
- * Point 5 — dossiers de stage, pour le stagiaire et pour l'entreprise
- * (mêmes adresses ; chacun ne voit que ses propres dossiers).
- *  convention : l'entreprise complète, les deux parties valident
- *  en_cours   : le stagiaire écrit ses points d'étape, le tuteur commente
- *  evalue     : l'entreprise a évalué le stage, l'attestation est disponible
+ * Points 5 et 5 bis — dossiers ouverts à l'acceptation d'une candidature,
+ * pour le candidat et pour l'entreprise (mêmes adresses ; chacun ne voit
+ * que ses propres dossiers). Nature : stage, emploi ou mission (freelance).
+ *  convention : l'entreprise complète le document, les deux parties valident
+ *  en_cours   : stage -> points d'étape commentés par le tuteur
+ *  evalue     : terminé (évaluation, fin de contrat), attestation disponible
  */
 class StageController extends Controller
 {
@@ -47,12 +48,17 @@ class StageController extends Controller
     public function convention(Request $request, Stage $stage)
     {
         if ($this->role($request, $stage) !== 'entreprise') return $this->introuvable();
-        if ($stage->statut !== Stage::CONVENTION) return $this->refus('La convention est déjà validée par les deux parties.');
+        if ($stage->statut !== Stage::CONVENTION) return $this->refus('Le document est déjà validé par les deux parties.');
 
+        $nature = $stage->natureOuStage();
         $donnees = $request->validate([
+            'type_contrat' => [$nature === 'emploi' ? 'required' : 'prohibited', 'nullable', Rule::in(Stage::CONTRATS)],
             'date_debut' => 'required|date',
-            'date_fin' => 'required|date|after_or_equal:date_debut',
-            'lieu' => 'required|string|max:150',
+            // Emploi : date de fin seulement pour un CDD
+            'date_fin' => $nature === 'emploi'
+                ? ['nullable', 'required_if:type_contrat,CDD', 'date', 'after_or_equal:date_debut']
+                : ['required', 'date', 'after_or_equal:date_debut'],
+            'lieu' => [$nature === 'mission' ? 'nullable' : 'required', 'string', 'max:150'],
             'horaires' => 'nullable|string|max:150',
             'gratification' => 'nullable|numeric|min:0|max:999999999999',
             'devise' => ['nullable', 'required_with:gratification', Rule::in(Offre::DEVISES)],
@@ -63,27 +69,33 @@ class StageController extends Controller
             'tuteur_telephone' => 'nullable|string|max:30',
         ], [
             'date_fin.after_or_equal' => 'La date de fin doit suivre la date de début.',
+            'date_fin.required_if' => 'Indiquez la date de fin du CDD.',
+            'type_contrat.required' => 'Choisissez le type de contrat.',
+            'type_contrat.prohibited' => 'Le type de contrat ne concerne que les emplois.',
             'devise.required_with' => 'Indiquez la devise de la gratification.',
-            'tuteur_nom.required' => 'Indiquez le nom du tuteur.',
-            'tuteur_email.required' => "Indiquez l'email du tuteur.",
-            'missions.required' => 'Décrivez les missions du stage.',
-            'lieu.required' => 'Indiquez le lieu du stage.',
+            'tuteur_nom.required' => "Indiquez le nom du {$stage->libelle('responsable')}.",
+            'tuteur_email.required' => "Indiquez l'email du {$stage->libelle('responsable')}.",
+            'missions.required' => $nature === 'mission' ? 'Décrivez la mission et les livrables attendus.' : 'Décrivez les missions.',
+            'lieu.required' => 'Indiquez le lieu de travail.',
         ]);
+        if ($nature !== 'emploi') unset($donnees['type_contrat']);
+        if ($nature === 'emploi' && ($donnees['type_contrat'] ?? null) !== 'CDD' && empty($donnees['date_fin'])) $donnees['date_fin'] = null;
 
         $stage->fill($donnees);
         if ($stage->isDirty()) {
             $stage->fill(['valide_entreprise_le' => null, 'valide_entreprise_par' => null, 'valide_etudiant_le' => null])->save();
         }
 
-        return response()->json(['message' => 'Convention enregistrée.', 'stage' => $this->detail($stage->fresh(), 'entreprise')]);
+        return response()->json(['message' => ucfirst($stage->libelle('document')) . ' enregistrée.', 'stage' => $this->detail($stage->fresh(), 'entreprise')]);
     }
 
     /** Validation électronique (date et heure enregistrées) ; les deux validations ouvrent le stage. */
     public function valider(Request $request, Stage $stage)
     {
         if (!$role = $this->role($request, $stage)) return $this->introuvable();
-        if ($stage->statut !== Stage::CONVENTION) return $this->refus('Cette convention ne peut plus être validée.');
-        if ($stage->champsManquants()) return $this->refus("La convention n'est pas complète : l'entreprise doit d'abord la remplir.");
+        $document = $stage->libelle('document');
+        if ($stage->statut !== Stage::CONVENTION) return $this->refus("Cette {$document} ne peut plus être validée.");
+        if ($stage->champsManquants()) return $this->refus("La {$document} n'est pas complète : l'entreprise doit d'abord la remplir.");
 
         if ($role === 'entreprise') {
             $request->validate(['signataire' => 'required|string|max:150'], ['signataire.required' => 'Indiquez le nom de la personne qui valide.']);
@@ -96,24 +108,30 @@ class StageController extends Controller
         $entreprise = $stage->entreprise->nom_entreprise;
         $stagiaire = DossierStage::nomStagiaire($stage);
 
+        $Document = ucfirst($document);
+        $titre = $stage->offre->titre;
+        $estStage = $stage->natureOuStage() === 'stage';
+
         if ($stage->conventionValidee()) {
             $stage->update(['statut' => Stage::EN_COURS]);
-            $lignes = ["La convention du stage « {$stage->offre->titre} » est validée par {$entreprise} et {$stagiaire}.", 'Vous pouvez la télécharger depuis le dossier de stage.'];
-            DossierStage::versEtudiant($stage, 'Convention validée', 'Votre convention est validée, bon stage !', [...$lignes, "Pendant le stage, écrivez vos points d'étape : votre tuteur les commentera."], 'Ouvrir mon dossier de stage');
-            DossierStage::versEntreprise($stage, "Convention validée : {$stagiaire}", 'La convention est validée', [...$lignes, "Le stagiaire écrira ses points d'étape ; vous pourrez les commenter."], 'Ouvrir le dossier');
+            $lignes = ["La {$document} « {$titre} » est validée par {$entreprise} et {$stagiaire}.", 'Vous pouvez la télécharger depuis le dossier.'];
+            DossierStage::versEtudiant($stage, "{$Document} validée", "Votre {$document} est validée, bon courage !",
+                [...$lignes, ...($estStage ? ["Pendant le stage, écrivez vos points d'étape : votre tuteur les commentera."] : [])], 'Ouvrir mon dossier');
+            DossierStage::versEntreprise($stage, "{$Document} validée : {$stagiaire}", "La {$document} est validée",
+                [...$lignes, ...($estStage ? ["Le stagiaire écrira ses points d'étape ; vous pourrez les commenter."] : [])], 'Ouvrir le dossier');
         } elseif ($role === 'entreprise') {
-            DossierStage::versEtudiant($stage, 'Votre convention de stage est prête', 'Votre convention est prête à valider', [
-                "{$entreprise} a complété et validé la convention de votre stage « {$stage->offre->titre} ».",
-                'Relisez-la (dates, lieu, missions, tuteur) puis validez-la à votre tour.',
+            DossierStage::versEtudiant($stage, "Votre {$document} est prête", "Votre {$document} est prête à valider", [
+                "{$entreprise} a complété et validé la {$document} « {$titre} ».",
+                'Relisez-la (dates, lieu, missions, conditions) puis validez-la à votre tour.',
             ], 'Relire et valider');
         } else {
-            DossierStage::versEntreprise($stage, "Convention validée par {$stagiaire}", 'Le stagiaire a validé la convention', [
-                "{$stagiaire} a validé la convention du stage « {$stage->offre->titre} ». Il ne manque plus que votre validation.",
-            ], 'Valider la convention');
+            DossierStage::versEntreprise($stage, "{$Document} validée par {$stagiaire}", "{$stagiaire} a validé la {$document}", [
+                "{$stagiaire} a validé la {$document} « {$titre} ». Il ne manque plus que votre validation.",
+            ], 'Valider la ' . $document);
         }
 
         return response()->json([
-            'message' => $stage->statut === Stage::EN_COURS ? 'Convention validée par les deux parties.' : 'Validation enregistrée.',
+            'message' => $stage->statut === Stage::EN_COURS ? "{$Document} validée par les deux parties." : 'Validation enregistrée.',
             'stage' => $this->detail($stage->fresh(), $role),
         ]);
     }
@@ -121,15 +139,20 @@ class StageController extends Controller
     public function conventionPdf(Request $request, Stage $stage)
     {
         if (!$this->role($request, $stage)) return $this->introuvable();
-        if ($stage->statut === Stage::ANNULE) return $this->refus('Ce stage est annulé.');
+        if ($stage->statut === Stage::ANNULE) return $this->refus('Ce dossier est annulé.');
 
-        return $this->pdf('stages.convention', $stage, 'convention-de-stage');
+        return match ($stage->natureOuStage()) {
+            'emploi' => $this->pdf('stages.embauche', $stage, 'confirmation-d-embauche'),
+            'mission' => $this->pdf('stages.mission', $stage, 'fiche-de-mission'),
+            default => $this->pdf('stages.convention', $stage, 'convention-de-stage'),
+        };
     }
 
     /** Stagiaire : point d'étape (ce qui a été fait, appris, difficultés) */
     public function ajouterSuivi(Request $request, Stage $stage)
     {
         if ($this->role($request, $stage) !== 'etudiant') return $this->introuvable();
+        if ($stage->natureOuStage() !== 'stage') return $this->refus('Les points d’étape concernent les stages.');
         if ($stage->statut !== Stage::EN_COURS) return $this->refus('Les points d’étape s’écrivent pendant le stage.');
 
         $donnees = $request->validate(['titre' => 'required|string|max:100', 'contenu' => 'required|string|max:3000'],
@@ -164,72 +187,86 @@ class StageController extends Controller
         return response()->json(['message' => 'Commentaire enregistré.', 'stage' => $this->detail($stage->fresh(), 'entreprise')]);
     }
 
-    /** Entreprise : évaluation de fin de stage ; ouvre l'attestation (avec code de vérification) */
+    /**
+     * Entreprise : clôture du dossier. Stage et mission : évaluation (grille + appréciation) ;
+     * emploi : simple fin de contrat. Délivre l'attestation avec son code de vérification.
+     */
     public function evaluer(Request $request, Stage $stage)
     {
         if ($this->role($request, $stage) !== 'entreprise') return $this->introuvable();
-        if ($stage->statut !== Stage::EN_COURS) return $this->refus('Seul un stage en cours peut être évalué.');
-        if (!$stage->date_debut || $stage->date_debut->isFuture()) return $this->refus("Le stage n'a pas encore commencé.");
+        $periode = $stage->libelle('periode');
+        if ($stage->statut !== Stage::EN_COURS) return $this->refus("Seul un {$periode} en cours peut être clôturé.");
+        if (!$stage->date_debut || $stage->date_debut->isFuture()) return $this->refus("Le {$periode} n'a pas encore commencé.");
 
-        $regles = [
-            'date_fin_effective' => ['required', 'date', 'after_or_equal:' . $stage->date_debut->toDateString(), 'before_or_equal:today'],
-            'appreciation' => 'required|string|max:1500',
-            'recommande' => 'required|boolean',
-        ];
-        foreach (array_keys(Stage::CRITERES) as $c) $regles["notes.$c"] = 'required|integer|between:1,4';
+        $criteres = array_keys($stage->criteres());
+        $avecEvaluation = (bool) $criteres;
+        $regles = ['date_fin_effective' => ['required', 'date', 'after_or_equal:' . $stage->date_debut->toDateString(), 'before_or_equal:today']];
+        if ($avecEvaluation) {
+            $regles += ['appreciation' => 'required|string|max:1500', 'recommande' => 'required|boolean'];
+            foreach ($criteres as $c) $regles["notes.$c"] = 'required|integer|between:1,4';
+        }
 
         $donnees = $request->validate($regles, [
-            'date_fin_effective.before_or_equal' => 'La date de fin réelle ne peut pas être dans le futur : évaluez le stage une fois terminé.',
-            'date_fin_effective.after_or_equal' => 'La date de fin réelle doit suivre le début du stage.',
+            'date_fin_effective.before_or_equal' => "La date de fin réelle ne peut pas être dans le futur : clôturez le {$periode} une fois terminé.",
+            'date_fin_effective.after_or_equal' => "La date de fin réelle doit suivre le début du {$periode}.",
             'notes.*.required' => 'Notez chaque critère.',
             'appreciation.required' => 'Écrivez une appréciation générale.',
         ]);
 
-        $notes = [];
-        foreach (array_keys(Stage::CRITERES) as $c) $notes[$c] = (int) $donnees['notes'][$c];
+        $evaluation = null;
+        if ($avecEvaluation) {
+            $notes = [];
+            foreach ($criteres as $c) $notes[$c] = (int) $donnees['notes'][$c];
+            $evaluation = ['notes' => $notes, 'appreciation' => $donnees['appreciation'], 'recommande' => (bool) $donnees['recommande']];
+        }
 
         $stage->update([
             'statut' => Stage::EVALUE,
             'date_fin_effective' => $donnees['date_fin_effective'],
-            'evaluation' => ['notes' => $notes, 'appreciation' => $donnees['appreciation'], 'recommande' => (bool) $donnees['recommande']],
+            'evaluation' => $evaluation,
             'evalue_le' => now(),
             'attestation_code' => Stage::nouveauCode(),
         ]);
 
         $stage->load('offre', 'entreprise.user', 'etudiant.profile');
-        DossierStage::versEtudiant($stage, 'Votre attestation de stage est disponible', 'Votre stage est terminé : votre attestation est prête', [
-            "{$stage->entreprise->nom_entreprise} a évalué votre stage « {$stage->offre->titre} ».",
-            'Téléchargez votre attestation : elle porte un code que tout recruteur peut vérifier en ligne.',
-        ], 'Voir mon évaluation et mon attestation');
+        $attestation = $stage->libelle('attestation');
+        DossierStage::versEtudiant($stage, "Votre {$attestation} est disponible", "Votre {$periode} est terminé : votre {$attestation} est prête", [
+            $avecEvaluation
+                ? "{$stage->entreprise->nom_entreprise} a évalué votre {$periode} « {$stage->offre->titre} »."
+                : "{$stage->entreprise->nom_entreprise} a clôturé votre contrat « {$stage->offre->titre} ».",
+            "Téléchargez votre {$attestation} : elle porte un code que tout recruteur peut vérifier en ligne.",
+        ], 'Voir mon dossier');
 
-        return response()->json(['message' => 'Évaluation enregistrée : l’attestation est disponible.', 'stage' => $this->detail($stage->fresh(), 'entreprise')]);
+        return response()->json(['message' => ucfirst($attestation) . ' délivrée.', 'stage' => $this->detail($stage->fresh(), 'entreprise')]);
     }
 
     public function attestation(Request $request, Stage $stage)
     {
         if (!$this->role($request, $stage)) return $this->introuvable();
-        if ($stage->statut !== Stage::EVALUE) return $this->refus("L'attestation sera disponible après l'évaluation du stage.");
+        if ($stage->statut !== Stage::EVALUE) return $this->refus("L'attestation sera disponible une fois le {$stage->libelle('periode')} clôturé.");
 
-        return $this->pdf('stages.attestation', $stage, 'attestation-de-stage');
+        return $this->pdf('stages.attestation', $stage, \Illuminate\Support\Str::slug($stage->libelle('attestation')));
     }
 
     public function annuler(Request $request, Stage $stage)
     {
         if (!$role = $this->role($request, $stage)) return $this->introuvable();
-        if (!in_array($stage->statut, [Stage::CONVENTION, Stage::EN_COURS], true)) return $this->refus('Ce stage ne peut plus être annulé.');
+        if (!in_array($stage->statut, [Stage::CONVENTION, Stage::EN_COURS], true)) return $this->refus('Ce dossier ne peut plus être annulé.');
 
         $donnees = $request->validate(['motif' => 'required|string|max:500'], ['motif.required' => "Indiquez le motif de l'annulation."]);
         $stage->update(['statut' => Stage::ANNULE, 'annule_le' => now(), 'motif_annulation' => $donnees['motif']]);
 
         $stage->load('offre', 'entreprise.user', 'etudiant.profile');
-        $lignes = ["Le stage « {$stage->offre->titre} » a été annulé.", "Motif : {$donnees['motif']}"];
+        $periode = $stage->libelle('periode');
+        $lignes = ["Le {$periode} « {$stage->offre->titre} » a été annulé.", "Motif : {$donnees['motif']}"];
         if ($role === 'entreprise') {
-            DossierStage::versEtudiant($stage, 'Votre stage a été annulé', 'Stage annulé par l’entreprise', $lignes, 'Voir le dossier');
+            DossierStage::versEtudiant($stage, "Votre {$periode} a été annulé", ucfirst($periode) . ' annulé par l’entreprise', $lignes, 'Voir le dossier');
         } else {
-            DossierStage::versEntreprise($stage, 'Stage annulé par ' . DossierStage::nomStagiaire($stage), 'Stage annulé par le stagiaire', $lignes, 'Voir le dossier');
+            $nom = DossierStage::nomStagiaire($stage);
+            DossierStage::versEntreprise($stage, ucfirst($periode) . " annulé par {$nom}", ucfirst($periode) . " annulé par {$nom}", $lignes, 'Voir le dossier');
         }
 
-        return response()->json(['message' => 'Stage annulé.', 'stage' => $this->detail($stage->fresh(), $role)]);
+        return response()->json(['message' => ucfirst($periode) . ' annulé.', 'stage' => $this->detail($stage->fresh(), $role)]);
     }
 
     /** Page publique /verifier/CODE : confirme qu'une attestation a bien été émise (sans l'évaluation) */
@@ -253,6 +290,9 @@ class StageController extends Controller
             'entreprise_id' => $stage->entreprise->id,
             'intitule' => $stage->offre->titre,
             'type' => $stage->offre->type,
+            'nature' => $stage->natureOuStage(),
+            'document' => $stage->libelle('attestation'),
+            'type_contrat' => $stage->type_contrat,
             'date_debut' => $stage->date_debut?->toDateString(),
             'date_fin' => ($stage->date_fin_effective ?? $stage->date_fin)?->toDateString(),
             'emise_le' => $stage->evalue_le?->toDateString(),
@@ -276,6 +316,8 @@ class StageController extends Controller
         return [
             'id' => $s->id,
             'statut' => $s->statut,
+            'nature' => $s->natureOuStage(),
+            'type_contrat' => $s->type_contrat,
             'offre' => ['id' => $s->offre?->id, 'titre' => $s->offre?->titre, 'type' => $s->offre?->type],
             'entreprise' => ['id' => $s->entreprise?->id, 'nom' => $s->entreprise?->nom_entreprise],
             'stagiaire' => ['prenom' => $p?->prenom, 'nom' => $p?->nom],
@@ -296,7 +338,7 @@ class StageController extends Controller
         return [
             ...$this->resume($s, $role),
             'role' => $role,
-            'convention' => $s->only(['lieu', 'horaires', 'gratification', 'devise', 'missions', 'tuteur_nom', 'tuteur_fonction', 'tuteur_email', 'tuteur_telephone'])
+            'convention' => $s->only(['type_contrat', 'lieu', 'horaires', 'gratification', 'devise', 'missions', 'tuteur_nom', 'tuteur_fonction', 'tuteur_email', 'tuteur_telephone'])
                 + ['date_debut' => $s->date_debut?->toDateString(), 'date_fin' => $s->date_fin?->toDateString()],
             'champs_manquants' => $s->champsManquants(),
             'valide_entreprise_le' => $s->valide_entreprise_le?->toIso8601String(),
@@ -318,19 +360,23 @@ class StageController extends Controller
             'attestation_code' => Stage::formaterCode($s->attestation_code),
             'annule_le' => $s->annule_le?->toIso8601String(),
             'motif_annulation' => $s->motif_annulation,
-            'criteres' => Stage::CRITERES,
+            'criteres' => (object) $s->criteres(),
             'notes' => Stage::NOTES,
+            'contrats' => Stage::CONTRATS,
+            'libelles' => Stage::LIBELLES[$s->natureOuStage()],
         ];
     }
 
     /** Prochaine action attendue de l'utilisateur (affichée dans les listes) */
     private function aFaire(Stage $s, string $role): ?string
     {
+        $document = $s->libelle('document');
         return match (true) {
-            $s->statut === Stage::CONVENTION && $role === 'entreprise' && (bool) $s->champsManquants() => 'Compléter la convention',
-            $s->statut === Stage::CONVENTION && $role === 'entreprise' && !$s->valide_entreprise_le => 'Valider la convention',
-            $s->statut === Stage::CONVENTION && $role === 'etudiant' && !$s->champsManquants() && !$s->valide_etudiant_le => 'Valider la convention',
-            $s->statut === Stage::EN_COURS && $role === 'entreprise' && $s->date_fin !== null && !$s->date_fin->isFuture() => 'Évaluer le stage',
+            $s->statut === Stage::CONVENTION && $role === 'entreprise' && (bool) $s->champsManquants() => "Compléter la {$document}",
+            $s->statut === Stage::CONVENTION && $role === 'entreprise' && !$s->valide_entreprise_le => "Valider la {$document}",
+            $s->statut === Stage::CONVENTION && $role === 'etudiant' && !$s->champsManquants() && !$s->valide_etudiant_le => "Valider la {$document}",
+            // Fin prévue atteinte (un CDI n'a pas de fin prévue)
+            $s->statut === Stage::EN_COURS && $role === 'entreprise' && $s->date_fin !== null && !$s->date_fin->isFuture() => $s->libelle('cloture'),
             default => null,
         };
     }

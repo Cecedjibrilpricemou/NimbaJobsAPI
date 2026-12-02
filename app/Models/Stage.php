@@ -7,10 +7,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Point 5 — dossier de stage.
- * convention -> en_cours (convention validée par les deux parties)
- *            -> evalue (évaluation faite, attestation disponible)
- * annule possible tant que le stage n'est pas évalué.
+ * Dossier ouvert à l'acceptation d'une candidature (points 5 et 5 bis).
+ * Trois natures, même cycle de vie :
+ *  - stage   (stage, alternance) : convention, points d'étape, évaluation, attestation de stage ;
+ *  - emploi  : confirmation d'embauche, fin de contrat, certificat de travail ;
+ *  - mission (freelance) : fiche de mission, évaluation, attestation de mission.
+ * convention -> en_cours (validé par les deux parties) -> evalue (terminé, attestation disponible)
+ * annule possible tant que le dossier n'est pas terminé.
  */
 class Stage extends Model
 {
@@ -19,21 +22,50 @@ class Stage extends Model
     public const EVALUE = 'evalue';
     public const ANNULE = 'annule';
 
-    /** Types d'offre qui ouvrent un dossier de stage à l'acceptation */
-    public const TYPES_OFFRE = ['stage', 'alternance'];
+    /** Type d'offre -> nature du dossier */
+    public const NATURES = ['stage' => 'stage', 'alternance' => 'stage', 'emploi' => 'emploi', 'freelance' => 'mission'];
+    public const TYPES_OFFRE = ['stage', 'alternance', 'emploi', 'freelance'];
 
-    /** Grille d'évaluation de fin de stage (note de 1 à 4) */
+    /** Emploi : types de contrat proposés */
+    public const CONTRATS = ['CDI', 'CDD', 'Intérim', 'Temps partiel', 'Autre'];
+
+    /** Grilles d'évaluation (note de 1 à 4) ; l'emploi n'a pas de grille */
     public const CRITERES = [
-        'qualite_travail' => 'Qualité du travail',
-        'autonomie' => 'Autonomie et initiative',
-        'integration' => "Intégration dans l'équipe",
-        'assiduite' => 'Assiduité et ponctualité',
-        'progression' => 'Progression et apprentissage',
+        'stage' => [
+            'qualite_travail' => 'Qualité du travail',
+            'autonomie' => 'Autonomie et initiative',
+            'integration' => "Intégration dans l'équipe",
+            'assiduite' => 'Assiduité et ponctualité',
+            'progression' => 'Progression et apprentissage',
+        ],
+        'mission' => [
+            'qualite_livrables' => 'Qualité des livrables',
+            'respect_delais' => 'Respect des délais',
+            'communication' => 'Communication',
+            'professionnalisme' => 'Professionnalisme',
+        ],
+        'emploi' => [],
     ];
     public const NOTES = [1 => 'À améliorer', 2 => 'Satisfaisant', 3 => 'Bien', 4 => 'Très bien'];
 
-    /** Champs à remplir avant de pouvoir valider la convention */
-    public const CHAMPS_CONVENTION = ['date_debut', 'date_fin', 'lieu', 'missions', 'tuteur_nom', 'tuteur_email'];
+    /** Textes propres à chaque nature (emails, PDF, messages) */
+    public const LIBELLES = [
+        'stage' => [
+            'dossier' => 'dossier de stage', 'document' => 'convention', 'document_titre' => 'Convention de stage',
+            'personne' => 'stagiaire', 'responsable' => 'tuteur', 'periode' => 'stage',
+            'attestation' => 'attestation de stage', 'cloture' => 'Évaluer le stage',
+        ],
+        'emploi' => [
+            'dossier' => "dossier d'embauche", 'document' => "confirmation d'embauche", 'document_titre' => "Confirmation d'embauche",
+            'personne' => 'salarié(e)', 'responsable' => 'responsable', 'periode' => 'contrat',
+            'attestation' => 'certificat de travail', 'cloture' => 'Clore le contrat',
+        ],
+        'mission' => [
+            'dossier' => 'fiche de mission', 'document' => 'fiche de mission', 'document_titre' => 'Fiche de mission',
+            'personne' => 'prestataire', 'responsable' => 'interlocuteur', 'periode' => 'mission',
+            'attestation' => 'attestation de mission', 'cloture' => 'Clore la mission',
+        ],
+    ];
 
     protected $guarded = ['id'];
 
@@ -53,10 +85,30 @@ class Stage extends Model
     public function etudiant(): BelongsTo { return $this->belongsTo(User::class, 'etudiant_id'); }
     public function suivis(): HasMany { return $this->hasMany(SuiviStage::class)->latest(); }
 
-    /** Champs de convention encore vides */
+    public function natureOuStage(): string
+    {
+        return $this->nature ?: 'stage';
+    }
+
+    public function libelle(string $cle): string
+    {
+        return self::LIBELLES[$this->natureOuStage()][$cle];
+    }
+
+    public function criteres(): array
+    {
+        return self::CRITERES[$this->natureOuStage()];
+    }
+
+    /** Champs à remplir avant de pouvoir valider le document */
     public function champsManquants(): array
     {
-        return array_values(array_filter(self::CHAMPS_CONVENTION, fn ($c) => blank($this->{$c})));
+        $champs = match ($this->natureOuStage()) {
+            'emploi' => ['type_contrat', 'date_debut', 'lieu', 'missions', 'tuteur_nom', 'tuteur_email', ...($this->type_contrat === 'CDD' ? ['date_fin'] : [])],
+            'mission' => ['date_debut', 'date_fin', 'missions', 'tuteur_nom', 'tuteur_email'],
+            default => ['date_debut', 'date_fin', 'lieu', 'missions', 'tuteur_nom', 'tuteur_email'],
+        };
+        return array_values(array_filter($champs, fn ($c) => blank($this->{$c})));
     }
 
     public function conventionValidee(): bool
