@@ -67,6 +67,7 @@ Route::middleware('throttle:otp')->group(function () {
 Route::post('alertes/desinscription/{user}', [\App\Http\Controllers\RecommandationController::class, 'desinscrire'])
     ->whereNumber('user')->middleware(['signed:relative', 'throttle:10,1'])->name('alertes.desinscription');
 // Surveillance : base et file des emails (pour Uptime Kuma)
+Route::get('sitemap.xml', \App\Http\Controllers\SitemapController::class)->middleware('throttle:30,1')->name('sitemap');
 Route::get('sante', \App\Http\Controllers\SanteController::class)->middleware('throttle:30,1')->name('sante');
 Route::get('offre', [OffreController::class, 'index'])->name('offres.index');
 Route::get('offresafficher', [OffreController::class, 'toutesLesOffresPaginees'])->name('offres.paginees');

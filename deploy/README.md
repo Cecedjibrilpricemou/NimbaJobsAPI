@@ -8,7 +8,8 @@ Internet ─► Traefik (Dokploy, HTTPS Let's Encrypt)
               │               + service "worker"    (emails en arrière-plan, codes en priorité)
               │               + service "scheduler" (tâches planifiées, même image)
               │               + volume "fichiers"   (pièces KYC, CV : conservés entre déploiements)
-              └─ le reste   ─► application "front" (dépôt GestionStage, Dockerfile, Nginx)
+              └─ le reste   ─► application "front" (dépôt GestionStage, Dockerfile, serveur Node :
+                              pages publiques rendues côté serveur, /sitemap.xml, /robots.txt)
            PostgreSQL 16 ─► service Database de Dokploy (sauvegardes automatiques)
 ```
 
@@ -84,7 +85,24 @@ les sauvegardes du VPS (*Volume Backups* dans Dokploy).
 - Provider : GitHub, dépôt `GestionStage`, branche `main`, *Build Type* : **Dockerfile**.
 - **Auto Deploy : désactivé**.
 - *Domains* : hôte `votre-domaine.com`, chemin `/`, port **8080**, HTTPS activé.
+- *Environment* (variables d'exécution) :
+  - `SITE_URL=https://votre-domaine.com` : adresse publique (liens canoniques, aperçus de
+    partage). **Obligatoire** pour le référencement : sans elle, les pages ne sont pas
+    rendues par le serveur sur votre domaine (le site marche, mais Google voit une page vide).
+  - `API_INTERNE=http://gestionstage-api:8080` : l'API vue depuis le front, sur le réseau
+    Docker (nom fixé dans `docker-compose.prod.yml`). En secours : `https://votre-domaine.com`.
 - Déployer une première fois à la main.
+- Vérifier : `https://votre-domaine.com/robots.txt` et `/sitemap.xml` répondent ; le code
+  source d'une offre (`Ctrl+U` sur `/offres/1`) contient le titre et le bloc `JobPosting`.
+
+### Référencement (Google)
+
+1. [Google Search Console](https://search.google.com/search-console) : ajouter le domaine
+   (vérification par enregistrement DNS chez Hostinger).
+2. *Sitemaps* : soumettre `https://votre-domaine.com/sitemap.xml`.
+3. Tester une offre avec le [test des résultats enrichis](https://search.google.com/test/rich-results)
+   (type « Offre d'emploi »).
+Les offres expirées sont retirées du plan du site et marquées « ne pas indexer ».
 
 ## 7. Déploiement automatique depuis la CI
 
