@@ -1,0 +1,3 @@
+# Faux positifs Gitleaks (empreinte exacte : un vrai secret reste détecté)
+# Mot de passe fictif d'un compte de test jetable (scripts/test-api.mjs)
+e30d460a5de0c6aa1fdfc85a568d860090e9452d:scripts/test-api.mjs:generic-api-key:336

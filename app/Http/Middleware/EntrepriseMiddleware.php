@@ -14,10 +14,14 @@ use Symfony\Component\HttpFoundation\Response;
  * pas l'authentification.
  *   - 401 : aucun utilisateur connecté (token absent ou invalide)
  *   - 403 : connecté mais rôle non autorisé
+ *
+ * KYC : par défaut, l'entreprise doit être VALIDÉE ("entreprise").
+ * "entreprise:dossier" accepte aussi une entreprise en cours de
+ * vérification : réservé aux routes de "Mon dossier".
  */
 class EntrepriseMiddleware
 {
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, ?string $mode = null): Response
     {
         $user = Auth::user();
 
@@ -27,6 +31,13 @@ class EntrepriseMiddleware
 
         if ($user->role !== 'entreprise') {
             return response()->json(['message' => 'Accès refusé : réservé aux entreprises.'], 403);
+        }
+
+        if ($mode !== 'dossier' && $user->entreprise?->statut !== 'valider') {
+            return response()->json([
+                'message' => "Votre compte entreprise n'est pas encore validé : complétez votre dossier.",
+                'statut_entreprise' => $user->entreprise?->statut,
+            ], 403);
         }
 
         return $next($request);

@@ -37,6 +37,7 @@ class AdminEntrepriseMiddleware
 
             return response()->json([
                 'message' => "Votre compte entreprise n'est pas encore validé par l'administrateur.",
+                'statut_entreprise' => $user->entreprise?->statut,
             ], 403);
         }
 

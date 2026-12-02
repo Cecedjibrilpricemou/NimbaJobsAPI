@@ -26,6 +26,9 @@ use App\Http\Controllers\CandidatureController;
 use App\Http\Controllers\OffreController;
 use App\Http\Controllers\ParametreController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\MotDePasseOublieController;
+use App\Http\Controllers\DossierEntrepriseController;
+use App\Http\Controllers\KycAdminController;
 use App\Http\Controllers\showcnadidature;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -44,6 +47,20 @@ Route::middleware('throttle:inscription')->group(function () {
 Route::post('login', [AuthController::class, 'login'])
     ->middleware('throttle:login')
     ->name('auth.login');
+
+// Mot de passe oublié : email -> code à 6 chiffres -> nouveau mot de passe
+Route::middleware('throttle:mot-de-passe')->prefix('mot-de-passe')->group(function () {
+    Route::post('oublie', [MotDePasseOublieController::class, 'demander'])->name('mdp.oublie');
+    Route::post('verifier', [MotDePasseOublieController::class, 'verifier'])->name('mdp.verifier');
+    Route::post('renvoyer', [MotDePasseOublieController::class, 'renvoyer'])->name('mdp.renvoyer');
+    Route::post('reinitialiser', [MotDePasseOublieController::class, 'reinitialiser'])->name('mdp.reinitialiser');
+});
+
+// Double authentification : saisie et renvoi du code reçu par email
+Route::middleware('throttle:otp')->group(function () {
+    Route::post('login/otp/verifier', [AuthController::class, 'verifierOtp'])->name('auth.otp.verifier');
+    Route::post('login/otp/renvoyer', [AuthController::class, 'renvoyerOtp'])->name('auth.otp.renvoyer');
+});
 
 // Offres affichées sur la page d'accueil (consultation libre)
 Route::get('offre', [OffreController::class, 'index'])->name('offres.index');
@@ -135,6 +152,16 @@ Route::middleware('auth:api')->group(function () {
         Route::get('offrescandidature/{id}', [OffreController::class, 'candidatoffre'])->whereNumber('id')->name('offres.candidatures');
     });
 
+    // KYC — "Mon dossier" : accessible AVANT la validation (informations, pièces, soumission)
+    Route::middleware('entreprise:dossier')->prefix('pro/dossier')->group(function () {
+        Route::get('/', [DossierEntrepriseController::class, 'show'])->name('pro.dossier.show');
+        Route::put('/', [DossierEntrepriseController::class, 'update'])->name('pro.dossier.update');
+        Route::post('soumettre', [DossierEntrepriseController::class, 'soumettre'])->name('pro.dossier.soumettre');
+        Route::get('documents/{type}', [DossierEntrepriseController::class, 'telecharger'])->whereAlpha('type')->name('pro.dossier.document');
+        Route::post('documents/{type}', [DossierEntrepriseController::class, 'deposer'])->whereAlpha('type')->middleware('throttle:30,1')->name('pro.dossier.deposer');
+        Route::delete('documents/{type}', [DossierEntrepriseController::class, 'supprimer'])->whereAlpha('type')->name('pro.dossier.supprimer');
+    });
+
     // Espace entreprise uniquement (données propres à l'entreprise connectée)
     Route::middleware('entreprise')->group(function () {
         Route::post('entreprise/parametre', [ProfileController::class, 'updateParametreEntreprise'])->name('entreprise.parametre.update');
@@ -168,6 +195,11 @@ Route::middleware('auth:api')->group(function () {
         Route::put('users/{id}', [UserController::class, 'update'])->whereNumber('id')->name('admin.users.update');
         Route::delete('users/{id}', [UserController::class, 'destroy'])->whereNumber('id')->name('admin.users.destroy');
 
+        // KYC : examen du dossier d'une entreprise ({id} = id du compte)
+        Route::get('admin/entreprises/{id}/dossier', [KycAdminController::class, 'show'])->whereNumber('id')->name('admin.kyc.show');
+        Route::get('admin/entreprises/{id}/documents/{type}', [KycAdminController::class, 'telecharger'])->whereNumber('id')->whereAlpha('type')->name('admin.kyc.document');
+        Route::put('admin/entreprises/{id}/documents/{type}', [KycAdminController::class, 'verifierDocument'])->whereNumber('id')->whereAlpha('type')->name('admin.kyc.verifier');
+        Route::post('admin/entreprises/{id}/completer', [KycAdminController::class, 'demanderComplements'])->whereNumber('id')->name('admin.kyc.completer');
         Route::put('validerentreprise/{id}', [UserController::class, 'validerentreprise'])->whereNumber('id')->name('admin.entreprises.valider');
         Route::put('refuserentreprise/{id}', [UserController::class, 'refuserentreprise'])->whereNumber('id')->name('admin.entreprises.refuser');
 

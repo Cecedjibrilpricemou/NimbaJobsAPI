@@ -6,19 +6,20 @@
  *
  * Le script crée des comptes de test uniques (horodatés), joue le parcours
  * étudiant -> entreprise -> admin, et vérifie les codes HTTP attendus.
- * Les identifiants admin sont lus dans .env (jamais affichés).
+ * L'admin utilisé est un compte jetable, créé puis supprimé par le script.
  */
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const API = process.env.API_URL ?? 'http://127.0.0.1:8000/api';
 
-// --- Lecture de ADMIN_EMAIL / ADMIN_PASSWORD depuis .env -------------------
-const env = Object.fromEntries(
-  readFileSync(new URL('../.env', import.meta.url), 'utf8')
-    .split(/\r?\n/)
-    .filter((l) => /^[A-Z_]+=/.test(l))
-    .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)])
-);
+// --- L'admin des tests est un compte JETABLE (scripts/admin-de-test.php) :
+//     on ne dépend pas du vrai compte administrateur.
+const PHP = process.env.PHP_BIN ?? 'C:\\php85\\php.exe';
+const adminDeTest = (action) => execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('./admin-de-test.php', import.meta.url)), action], { encoding: 'utf8' }).trim();
+const [ADMIN_EMAIL, ADMIN_PASSWORD] = adminDeTest('creer').split(' ');
+process.on('exit', () => { try { adminDeTest('supprimer'); } catch { /* déjà supprimé */ } });
 
 let ok = 0, ko = 0;
 
@@ -61,6 +62,8 @@ const pdf = () => ({
   nom: 'mon-cv.pdf',
 });
 
+const texte = () => ({ blob: new Blob(['pas un pdf'], { type: 'text/plain' }), nom: 'note.txt' });
+
 /** Vérifie le code HTTP et affiche le résultat. */
 function check(label, res, attendu) {
   const bon = Array.isArray(attendu) ? attendu.includes(res.status) : res.status === attendu;
@@ -70,12 +73,38 @@ function check(label, res, attendu) {
   return res;
 }
 
+/**
+ * Connexion en deux étapes (double authentification) :
+ * /login -> challenge, puis lecture du code dans storage/logs/laravel.log
+ * (MAIL_MAILER=log en local : ligne "[OTP-DEV] email : code"), puis vérification.
+ */
+const JOURNAL = new URL('../storage/logs/laravel.log', import.meta.url);
+function dernierCode(email) {
+  const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[OTP-DEV] ${email} :`));
+  return lignes.at(-1)?.split(':').pop().trim();
+}
+function dernierCodeReinit(email) {
+  const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[OTP-DEV] reinitialisation ${email} :`));
+  return lignes.at(-1)?.split(':').pop().trim();
+}
+async function connecter(label, identifiants) {
+  const etape1 = check(`${label} — mot de passe (code envoyé)`, await call('POST', '/login', { body: identifiants }), 202);
+  if (etape1.body?.access_token) { ko++; console.log('❌ Jeton délivré AVANT la saisie du code'); }
+  const code = dernierCode(identifiants.email);
+  return check(`${label} — code à 6 chiffres`, await call('POST', '/login/otp/verifier', {
+    body: { challenge: etape1.body?.challenge, code },
+  }), 200);
+}
+
 const t = Date.now();
 const etu = { email: `etudiant.${t}@test.gn`, password: 'MotDePasse123' };
 const ent = {
   email: `entreprise.${t}@test.gn`, password: 'MotDePasse123',
   nom_entreprise: `Entreprise Test ${t}`, contact: `+224 6${String(t).slice(-8)}`,
-  secteur_activite: 'Informatique',
+  secteur_activite: 'Informatique', localisation: 'Kaloum', adresse_siege: 'Rue KA-020, Kaloum, Conakry',
+  forme_juridique: 'sarl', rccm: `GN.TCC.2026.B.${String(t).slice(-5)}`, nif: `NIF${String(t).slice(-9)}`,
+  resp_prenom: 'Awa', resp_nom: 'Camara', resp_fonction: 'Directrice RH',
+  resp_email: `rh.${t}@test.gn`, resp_telephone: `+224 62${String(t).slice(-7)}`, resp_representant_legal: true,
 };
 
 console.log(`\nAPI testée : ${API}\n--- Routes publiques`);
@@ -86,30 +115,81 @@ check('Supprimer un user SANS token -> refusé', await call('DELETE', '/users/1'
 
 console.log('--- Étudiant');
 check('Inscription étudiant', await call('POST', '/register/etudiant', { body: etu }), 201);
-const logEtu = check('Connexion étudiant', await call('POST', '/login', { body: etu }), 200);
+const logEtu = await connecter('Connexion étudiant', etu);
 const tEtu = logEtu.body.access_token;
 check('Étudiant -> liste des étudiants (admin) refusé', await call('GET', '/etudiantliste', { token: tEtu }), 403);
 check('Étudiant -> lire users/1 (IDOR) refusé', await call('GET', '/users/1', { token: tEtu }), 403);
 check('Étudiant -> créer une offre refusé', await call('POST', '/offre', { token: tEtu, body: {} }), 403);
 
-console.log('--- Entreprise (avant validation)');
-const regEnt = check('Inscription entreprise', await call('POST', '/register/entreprise', { body: ent }), 201);
-if (regEnt.body?.access_token) { ko++; console.log('❌ Un token a été délivré à une entreprise non validée'); }
-else { ok++; console.log('✅ Aucun token délivré avant validation'); }
-check('Connexion entreprise non validée -> bloquée', await call('POST', '/login', { body: ent }), 403);
+console.log('--- Entreprise : inscription KYC');
+check('Inscription entreprise SARL sans RCCM -> refusée', await call('POST', '/register/entreprise', { body: { ...ent, rccm: '' } }), 422);
+check('Inscription entreprise sans email du responsable -> refusée', await call('POST', '/register/entreprise', { body: { ...ent, resp_email: '' } }), 422);
+const regEnt = check('Inscription entreprise (code envoyé)', await call('POST', '/register/entreprise', { body: ent }), 201);
+if (!regEnt.body?.access_token && regEnt.body?.challenge) { ok++; console.log('✅ Aucun jeton avant vérification de l\'email'); }
+else { ko++; console.log('❌', JSON.stringify(regEnt.body).slice(0, 200)); }
+check('Inscription avec le même RCCM -> refusée', await call('POST', '/register/entreprise', { body: { ...ent, email: `autre.${t}@test.gn`, contact: '+224 699999999', nif: 'NIFAUTRE1' } }), 422);
+const verifEnt = check('Vérification de l\'email entreprise (code)', await call('POST', '/login/otp/verifier', {
+  body: { challenge: regEnt.body?.challenge, code: dernierCode(ent.email) } }), 200);
+const tBrouillon = verifEnt.body.access_token;
+if (verifEnt.body?.statut_entreprise === 'brouillon') { ok++; console.log('✅ Compte en brouillon après vérification'); } else { ko++; console.log('❌ statut =', verifEnt.body?.statut_entreprise); }
+check('Entreprise non validée -> publier une offre refusé', await call('POST', '/offre', { token: tBrouillon, body: {} }), 403);
+check('Entreprise non validée -> ses offres refusé', await call('GET', '/entreprise/me/offres', { token: tBrouillon }), 403);
 
-console.log('--- Admin');
-const logAdm = check('Connexion admin', await call('POST', '/login', {
-  body: { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD },
-}), 200);
+console.log('--- Entreprise : dossier KYC');
+const dossier = check('Lire mon dossier', await call('GET', '/pro/dossier', { token: tBrouillon }), 200);
+const obligatoires = (dossier.body.pieces ?? []).filter((p) => p.obligatoire).map((p) => p.type).sort().join(',');
+obligatoires === 'identite,nif,rccm' ? ok++ : ko++; console.log(`${obligatoires === 'identite,nif,rccm' ? '✅' : '❌'} Pièces obligatoires SARL : ${obligatoires}`);
+check('Soumettre sans pièces -> refusé', await call('POST', '/pro/dossier/soumettre', { token: tBrouillon }), 422);
+check('Déposer un fichier texte -> refusé', await callForm('/pro/dossier/documents/rccm', tBrouillon, { fichier: texte() }), 422);
+check('Déposer une pièce de type inconnu -> 404', await callForm('/pro/dossier/documents/inconnu', tBrouillon, { fichier: pdf() }), 404);
+for (const type of ['rccm', 'nif', 'identite']) {
+  check(`Déposer la pièce ${type}`, await callForm(`/pro/dossier/documents/${type}`, tBrouillon, { fichier: pdf() }), 201);
+}
+check('Télécharger ma pièce', await call('GET', '/pro/dossier/documents/rccm', { token: tBrouillon }), 200);
+check('Modifier mes informations', await call('PUT', '/pro/dossier', { token: tBrouillon, body: { site_web: 'https://exemple.gn' } }), 200);
+const soumis = check('Soumettre le dossier', await call('POST', '/pro/dossier/soumettre', { token: tBrouillon }), 200);
+if (soumis.body?.dossier?.entreprise?.statut === 'en_cours') { ok++; console.log('✅ Dossier en cours d\'examen'); } else { ko++; console.log('❌', JSON.stringify(soumis.body).slice(0, 200)); }
+check('Modifier une pièce après soumission -> refusé', await callForm('/pro/dossier/documents/nif', tBrouillon, { fichier: pdf() }), 409);
+check('Étudiant -> /pro/dossier refusé', await call('GET', '/pro/dossier', { token: tEtu }), 403);
+
+console.log('--- Admin : examen KYC');
+const logAdm = await connecter('Connexion admin (back-office)', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, espace: 'admin' });
 const tAdm = logAdm.body.access_token;
 const liste = check('Admin -> liste des entreprises', await call('GET', '/entrepriseliste', { token: tAdm }), 200);
 const userEnt = liste.body.liste_des_entreprises?.find((u) => u.email === ent.email);
-check('Admin -> valider l\'entreprise', await call('PUT', `/validerentreprise/${userEnt?.id}`, { token: tAdm }), 200);
+check('Étudiant -> dossier KYC admin refusé', await call('GET', `/admin/entreprises/${userEnt?.id}/dossier`, { token: tEtu }), 403);
+check('Admin -> dossier KYC', await call('GET', `/admin/entreprises/${userEnt?.id}/dossier`, { token: tAdm }), 200);
+check('Admin -> ouvrir une pièce', await call('GET', `/admin/entreprises/${userEnt?.id}/documents/nif`, { token: tAdm }), 200);
+check('Admin -> valider avant vérification des pièces -> refusé', await call('PUT', `/validerentreprise/${userEnt?.id}`, { token: tAdm }), 422);
+check('Admin -> « non conforme » sans commentaire -> refusé', await call('PUT', `/admin/entreprises/${userEnt?.id}/documents/nif`, { token: tAdm, body: { statut: 'non_conforme' } }), 422);
+check('Admin -> NIF « non conforme »', await call('PUT', `/admin/entreprises/${userEnt?.id}/documents/nif`, { token: tAdm, body: { statut: 'non_conforme', commentaire: 'Document illisible' } }), 200);
+const compl = check('Admin -> demander des compléments', await call('POST', `/admin/entreprises/${userEnt?.id}/completer`, { token: tAdm, body: { message: 'Merci de renvoyer un NIF lisible.' } }), 200);
+if (compl.body?.email_envoye === true) { ok++; console.log('✅ Email « dossier à compléter » envoyé'); } else { ko++; console.log('❌', JSON.stringify(compl.body).slice(0, 200)); }
+check('Entreprise -> renvoyer le NIF', await callForm('/pro/dossier/documents/nif', tBrouillon, { fichier: pdf() }), 201);
+check('Entreprise -> soumettre à nouveau', await call('POST', '/pro/dossier/soumettre', { token: tBrouillon }), 200);
+for (const type of ['rccm', 'nif', 'identite']) {
+  check(`Admin -> pièce ${type} conforme`, await call('PUT', `/admin/entreprises/${userEnt?.id}/documents/${type}`, { token: tAdm, body: { statut: 'conforme' } }), 200);
+}
+const valid = check('Admin -> valider l\'entreprise', await call('PUT', `/validerentreprise/${userEnt?.id}`, { token: tAdm }), 200);
+if (valid.body?.email_envoye === true) { ok++; console.log('✅ Email de validation (avec lien de connexion pro) envoyé'); } else { ko++; console.log('❌ email_envoye =', valid.body?.email_envoye); }
+const histo = await call('GET', `/admin/entreprises/${userEnt?.id}/dossier`, { token: tAdm });
+const actions = (histo.body.historique ?? []).map((h) => h.action);
+const attendu = ['inscription', 'dossier_soumis', 'complements_demandes', 'dossier_resoumis', 'validee'].every((a) => actions.includes(a));
+attendu ? ok++ : ko++; console.log(`${attendu ? '✅' : '❌'} Historique KYC : ${actions.join(', ')}`);
 check('Admin -> fiche utilisateur', await call('GET', `/users/${userEnt?.id}`, { token: tAdm }), 200);
 
 console.log('--- Entreprise validée');
-const logEnt = check('Connexion entreprise validée', await call('POST', '/login', { body: ent }), 200);
+const logEnt = await connecter('Connexion entreprise validée (espace pro)', { ...ent, espace: 'pro' });
+
+console.log('--- Portails de connexion (candidat / pro / back-office)');
+const mauvaisPortail = check('Entreprise sur le portail candidat -> refusée', await call('POST', '/login', { body: ent }), 403);
+if (mauvaisPortail.body?.espace_attendu === 'pro' && !mauvaisPortail.body?.challenge) { ok++; console.log('✅ Orientée vers l\'espace pro, aucun code envoyé'); } else { ko++; console.log('❌', JSON.stringify(mauvaisPortail.body)); }
+// Second candidat : la limite de 5 tentatives / minute par compte vaut aussi pour les tests
+const etu2 = { email: `etudiant2.${t}@test.gn`, password: 'MotDePasse123' };
+await call('POST', '/register/etudiant', { body: etu2 });
+check('Candidat sur l\'espace pro -> refusé', await call('POST', '/login', { body: { ...etu2, espace: 'pro' } }), 403);
+check('Admin sur le portail candidat -> réponse neutre 401', await call('POST', '/login', { body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } }), 401);
+check('Candidat sur le back-office -> réponse neutre 401', await call('POST', '/login', { body: { ...etu2, espace: 'admin' } }), 401);
 const tEnt = logEnt.body.access_token;
 const today = new Date().toISOString().slice(0, 10);
 const offre = check('Créer une offre', await call('POST', '/offre', { token: tEnt, body: {
@@ -276,6 +356,46 @@ const offre3 = await call('POST', '/offre', { token: tEnt, body: {
 check('Postuler sans fichier ni CV de profil -> refusé', await call('POST', '/postuler', { token: tEtu, body: {
   offre_id: offre3.body.offre?.id, lettre_motivation: lettre,
 } }), 422);
+
+console.log('--- Double authentification (code par email)');
+check('Mauvais mot de passe -> refusé, aucun code', await call('POST', '/login', { body: { email: etu.email, password: 'faux-mdp-123' } }), 401);
+const d1 = check('Mot de passe correct -> 202 + challenge', await call('POST', '/login', { body: etu }), 202);
+if (d1.body?.challenge?.length === 64 && /\*/.test(d1.body?.email_masque ?? '') && !d1.body?.access_token) { ok++; console.log(`✅ Challenge opaque, email masqué (${d1.body.email_masque}), pas de jeton`); }
+else { ko++; console.log('❌ Réponse inattendue :', JSON.stringify(d1.body)); }
+const bon = dernierCode(etu.email);
+const faux = bon === '000000' ? '111111' : '000000';
+const e1 = check('Code faux -> 422 avec essais restants', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: faux } }), 422);
+if (e1.body?.essais_restants === 4) { ok++; console.log('✅ 4 essais restants'); } else { ko++; console.log('❌ essais_restants =', e1.body?.essais_restants); }
+check('Code mal formé (4 chiffres) -> 422', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: '1234' } }), 422);
+check('Challenge inconnu -> 410', await call('POST', '/login/otp/verifier', { body: { challenge: 'x'.repeat(64), code: bon } }), 410);
+check('Renvoi immédiat -> 429 (attendre 60 s)', await call('POST', '/login/otp/renvoyer', { body: { challenge: d1.body.challenge } }), 429);
+check('Bon code -> jeton', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: bon } }), 200);
+check('Code déjà utilisé -> 410', await call('POST', '/login/otp/verifier', { body: { challenge: d1.body.challenge, code: bon } }), 410);
+const d2 = await call('POST', '/login', { body: etu });
+for (let i = 0; i < 4; i++) await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: faux } });
+check('5e code faux -> 410, il faut se reconnecter', await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: faux } }), 410);
+check('Bon code après blocage -> 410', await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: dernierCode(etu.email) } }), 410);
+
+console.log('--- Mot de passe oublié');
+check('Email invalide -> 422', await call('POST', '/mot-de-passe/oublie', { body: { email: 'pas-un-email' } }), 422);
+const inconnu = check('Email inconnu -> même réponse 202 (anti-énumération)', await call('POST', '/mot-de-passe/oublie', { body: { email: `inconnu.${t}@test.gn` } }), 202);
+check('Code pour un email inconnu -> 422 (rien ne fuit)', await call('POST', '/mot-de-passe/verifier', { body: { challenge: inconnu.body.challenge, code: '123456' } }), 422);
+const m1 = check('Email existant -> code envoyé', await call('POST', '/mot-de-passe/oublie', { body: { email: ent.email } }), 202);
+const codeReinit = dernierCodeReinit(ent.email);
+if (codeReinit?.length === 6 && m1.body.challenge?.length === 64) { ok++; console.log('✅ Code à 6 chiffres envoyé, challenge opaque'); } else { ko++; console.log('❌ code =', codeReinit); }
+const fauxReinit = codeReinit === '000000' ? '111111' : '000000';
+const mf = check('Code faux -> 422', await call('POST', '/mot-de-passe/verifier', { body: { challenge: m1.body.challenge, code: fauxReinit } }), 422);
+if (mf.body?.essais_restants === 4) { ok++; console.log('✅ 4 essais restants'); } else { ko++; console.log('❌ essais_restants =', mf.body?.essais_restants); }
+const mv = check('Bon code -> jeton de réinitialisation', await call('POST', '/mot-de-passe/verifier', { body: { challenge: m1.body.challenge, code: codeReinit } }), 200);
+check('Code réutilisé -> 410', await call('POST', '/mot-de-passe/verifier', { body: { challenge: m1.body.challenge, code: codeReinit } }), 410);
+const nouveau = 'NouveauMdp-2026';
+check('Confirmation différente -> 422', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: nouveau, password_confirmation: nouveau + 'x' } }), 422);
+check('Même mot de passe que l\'ancien -> 422', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: ent.password, password_confirmation: ent.password } }), 422);
+const reinit = check('Nouveau mot de passe enregistré', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: nouveau, password_confirmation: nouveau } }), 200);
+if (reinit.body?.espace === 'pro') { ok++; console.log('✅ Retour vers le portail pro indiqué'); } else { ko++; console.log('❌ espace =', reinit.body?.espace); }
+check('Jeton réutilisé -> 410', await call('POST', '/mot-de-passe/reinitialiser', { body: { jeton: mv.body.jeton, password: 'Autre-mdp-2026', password_confirmation: 'Autre-mdp-2026' } }), 410);
+check('Ancien mot de passe refusé', await call('POST', '/login', { body: { ...ent, espace: 'pro' } }), 401);
+check('Nouveau mot de passe accepté (code envoyé)', await call('POST', '/login', { body: { email: ent.email, password: nouveau, espace: 'pro' } }), 202);
 
 console.log('--- Nettoyage (suppression des comptes de test par l\'admin)');
 const me = await call('GET', '/me', { token: tEtu });

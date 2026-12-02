@@ -18,7 +18,7 @@ Prérequis : Docker Desktop lancé, PHP 8.3+ avec `pdo_pgsql` (ici `C:\php85\php
 4. **Lancer le front** : dans `new/myfront`, `npm start` -> http://localhost:4200
    (en développement, le front appelle `/api`, transmis à l'API par le proxy `proxy.conf.json`)
 5. **Données de démonstration** (facultatif) : `C:\php85\php.exe artisan db:seed --class=DemoSeeder`
-   -> comptes `demo.etudiant@devstage.gn` et `demo.entreprise@devstage.gn`, mot de passe `DEMO_PASSWORD` du `.env`
+   -> comptes `DEMO_ETUDIANT_EMAIL` et `DEMO_ENTREPRISE_EMAIL` du `.env` (adresses réelles : un code est envoyé par email à chaque connexion)
 6. **Vérifier l'API** (parcours étudiant / entreprise / admin) :
    ```
    node scripts/test-api.mjs

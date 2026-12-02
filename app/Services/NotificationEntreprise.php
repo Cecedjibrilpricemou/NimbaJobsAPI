@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Services;
+
+use App\Mail\StatutCompteEntreprise;
+use App\Models\Entreprise;
+use App\Support\ParametresSite;
+use Illuminate\Support\Facades\Mail;
+
+/**
+ * Envoie l'email de suivi du compte entreprise (en cours / validé / refusé).
+ * Un échec d'envoi n'annule jamais l'action (inscription, validation…) :
+ * il est consigné dans le journal et signalé dans la réponse de l'API.
+ */
+class NotificationEntreprise
+{
+    /** Adresse de connexion de l'espace professionnel (site Angular). */
+    public static function lienConnexion(string $email): string
+    {
+        return config('app.front_url') . '/pro/connexion?email=' . urlencode($email);
+    }
+
+    /** @return bool true si l'email est parti */
+    public static function envoyer(Entreprise $entreprise, string $statut, ?string $motif = null, array $aCorriger = []): bool
+    {
+        $user = $entreprise->user;
+        if (!$user) {
+            return false;
+        }
+        try {
+            Mail::to($user->email)->send(new StatutCompteEntreprise(
+                $statut,
+                $entreprise->nom_entreprise,
+                ParametresSite::tous()['nom_plateforme'] ?? config('app.name'),
+                self::lienConnexion($user->email),
+                $motif,
+                $aCorriger,
+            ));
+            return true;
+        } catch (\Throwable $e) {
+            report($e);
+            return false;
+        }
+    }
+}
