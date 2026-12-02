@@ -60,9 +60,10 @@ class DemoSeeder extends Seeder
             ['password' => Hash::make($mdpEtudiant), 'role' => 'etudiant']
         );
         Profile::updateOrCreate(['user_id' => $userEtudiant->id], [
+            'type_profil' => 'etudiant', 'pays' => 'Guinée',
             'nom' => 'Bah', 'prenom' => 'Mamadou', 'niveau_etude' => 'Licence 3',
-            'filiere' => 'Génie informatique', 'etablissement' => 'IST Mamou',
-            'sexe' => 'Masculin', 'age' => 22, 'telephone' => '+224 621 00 00 00',
+            'filiere' => 'Génie informatique', 'faculte' => 'Génie informatique', 'etablissement' => 'IST Mamou',
+            'sexe' => 'Masculin', 'date_naissance' => '2004-03-15', 'telephone' => '+224 621 00 00 00',
         ]);
 
         // ----- Offres -----

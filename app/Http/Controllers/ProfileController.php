@@ -26,11 +26,7 @@ class ProfileController extends Controller
 
         return [
             'type_profil'   => ['sometimes', Rule::in(Profile::TYPES)],
-            'nom'           => "$req|string|max:255",
-            'prenom'        => "$req|string|max:255",
-            'sexe'          => "$req|string|max:255",
-            'age'           => "$req|integer|min:14|max:100",
-            'telephone'     => [$req, 'string', 'max:20', 'regex:/^\\+?[0-9 ]{8,20}$/'],
+            ...ProfilCandidat::reglesIdentite($creation),
             'ville'         => 'sometimes|nullable|string|max:100',
             'competences'   => 'sometimes|nullable|array|max:20',
             'competences.*' => 'nullable|string|max:40', // les cases vides sont ignorées au nettoyage

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Candidature;
+use App\Models\Profile;
 use App\Models\Entreprise;
 use App\Models\Offre;
 use App\Models\User;
@@ -293,6 +294,7 @@ public function index()
                                     ->where('offre_id', $offre->id)
                                     ->latest()
                                     ->get();
+        Profile::masquerPourRecruteur($candidatures); // ni genre ni âge pour le recruteur
 
         return response()->json([
             'offre' => $offre->titre,
