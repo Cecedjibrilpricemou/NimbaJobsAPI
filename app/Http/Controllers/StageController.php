@@ -235,6 +235,7 @@ class StageController extends Controller
                 ? "{$stage->entreprise->nom_entreprise} a évalué votre {$periode} « {$stage->offre->titre} »."
                 : "{$stage->entreprise->nom_entreprise} a clôturé votre contrat « {$stage->offre->titre} ».",
             "Téléchargez votre {$attestation} : elle porte un code que tout recruteur peut vérifier en ligne.",
+            "Aidez les prochains candidats : donnez votre avis sur {$stage->entreprise->nom_entreprise} depuis votre dossier (il est publié sans votre nom).",
         ], 'Voir mon dossier');
 
         return response()->json(['message' => ucfirst($attestation) . ' délivrée.', 'stage' => $this->detail($stage->fresh(), 'entreprise')]);
@@ -364,6 +365,13 @@ class StageController extends Controller
             'notes' => Stage::NOTES,
             'contrats' => Stage::CONTRATS,
             'libelles' => Stage::LIBELLES[$s->natureOuStage()],
+            // Point 15 : avis sur l'entreprise. Le candidat voit le sien (quel que soit son statut) ;
+            // l'entreprise ne voit que l'avis publié, pour y répondre.
+            'avis' => $role === 'etudiant'
+                ? AvisController::pourAuteur($s->avis)
+                : ($s->avis?->statut === \App\Models\AvisEntreprise::PUBLIE ? $s->avis->load('stage.offre')->publique() : null),
+            'peut_donner_avis' => $role === 'etudiant' && $s->statut === Stage::EVALUE && $s->avis?->statut !== \App\Models\AvisEntreprise::PUBLIE,
+            'criteres_avis' => \App\Models\AvisEntreprise::CRITERES,
         ];
     }
 
@@ -377,6 +385,9 @@ class StageController extends Controller
             $s->statut === Stage::CONVENTION && $role === 'etudiant' && !$s->champsManquants() && !$s->valide_etudiant_le => "Valider la {$document}",
             // Fin prévue atteinte (un CDI n'a pas de fin prévue)
             $s->statut === Stage::EN_COURS && $role === 'entreprise' && $s->date_fin !== null && !$s->date_fin->isFuture() => $s->libelle('cloture'),
+            $s->statut === Stage::EVALUE && $role === 'etudiant' && !$s->avis => 'Donner mon avis sur l’entreprise',
+            $s->statut === Stage::EVALUE && $role === 'etudiant' && $s->avis?->statut === \App\Models\AvisEntreprise::REFUSE => 'Corriger mon avis',
+            $s->statut === Stage::EVALUE && $role === 'entreprise' && $s->avis?->statut === \App\Models\AvisEntreprise::PUBLIE && !$s->avis->reponse => 'Répondre à l’avis',
             default => null,
         };
     }

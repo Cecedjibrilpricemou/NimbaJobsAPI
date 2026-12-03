@@ -124,6 +124,9 @@ Route::middleware('auth:api')->group(function () {
         Route::get('{stage}/attestation/pdf', 'attestation')->whereNumber('stage')->middleware('throttle:cv-pdf')->name('stages.attestation.pdf');
         Route::post('{stage}/annuler', 'annuler')->whereNumber('stage')->name('stages.annuler');
     });
+    // Point 15 : avis sur l'entreprise (le contrôleur vérifie le dossier et le rôle)
+    Route::post('stages/{stage}/avis', [\App\Http\Controllers\AvisController::class, 'deposer'])->whereNumber('stage')->middleware('throttle:10,1')->name('avis.deposer');
+    Route::put('avis/{avis}/reponse', [\App\Http\Controllers\AvisController::class, 'repondre'])->whereNumber('avis')->middleware('throttle:10,1')->name('avis.repondre');
 
     // Liste des candidatures : le contrôleur filtre selon le rôle
     // (étudiant = les siennes, entreprise = celles de ses offres, admin = toutes)
@@ -247,5 +250,9 @@ Route::middleware('auth:api')->group(function () {
         Route::put('parametres', [ParametreController::class, 'update'])->name('admin.parametres.update');
         Route::post('parametres/logo', [ParametreController::class, 'envoyerLogo'])->name('admin.parametres.logo');
         Route::delete('parametres/logo', [ParametreController::class, 'supprimerLogo'])->name('admin.parametres.logo.supprimer');
+
+        // Point 15 : modération des avis sur les entreprises
+        Route::get('admin/avis', [\App\Http\Controllers\AvisController::class, 'index'])->name('admin.avis');
+        Route::put('admin/avis/{avis}', [\App\Http\Controllers\AvisController::class, 'moderer'])->whereNumber('avis')->name('admin.avis.moderer');
     });
 });
