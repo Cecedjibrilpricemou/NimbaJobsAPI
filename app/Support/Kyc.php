@@ -44,7 +44,7 @@ class Kyc
     /** Champs obligatoires manquants (pour soumettre le dossier). */
     public static function champsManquants(Entreprise $e): array
     {
-        $requis = ['nom_entreprise', 'forme_juridique', 'secteur_activite', 'localisation', 'adresse_siege', 'contact',
+        $requis = ['nom_entreprise', 'forme_juridique', 'secteur_activite', 'localisation', 'pays', 'adresse_siege', 'contact',
                    'resp_prenom', 'resp_nom', 'resp_fonction', 'resp_email', 'resp_telephone'];
         if ($e->forme_juridique === 'ong') {
             $requis[] = 'numero_agrement';

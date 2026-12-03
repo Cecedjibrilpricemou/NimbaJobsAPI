@@ -343,7 +343,7 @@ public function publique(string $id)
 public function entreprisePublique(string $id)
 {
     $entreprise = Entreprise::where('id', $id)->where('statut', 'valider')
-        ->first(['id', 'nom_entreprise', 'secteur_activite', 'localisation', 'description', 'logo', 'linkedin', 'facebook', 'instagram', 'created_at']);
+        ->first(['id', 'nom_entreprise', 'secteur_activite', 'localisation', 'pays', 'description', 'logo', 'linkedin', 'facebook', 'instagram', 'created_at']);
 
     if (!$entreprise) {
         return response()->json(['message' => "Cette entreprise n'existe pas."], 404);

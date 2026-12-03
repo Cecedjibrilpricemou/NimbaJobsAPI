@@ -66,6 +66,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Point 15 : avis (dépôt, réponse) — compteur propre à chaque action et à chaque compte,
         // indépendant des autres routes limitées
+        // Point 18 : tableau de bord d'impact (calcul coûteux, mis en cache) — 30 / minute par compte
+        RateLimiter::for('statistiques', fn (Request $request) =>
+            Limit::perMinute(30)->by('statistiques:' . ($request->user()?->id ?? $request->ip())));
+
         RateLimiter::for('avis', fn (Request $request) =>
             Limit::perMinute(10)->by('avis:' . ($request->user()?->id ?? $request->ip()) . ':' . $request->route()?->getName()));
 

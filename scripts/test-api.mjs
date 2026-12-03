@@ -111,7 +111,7 @@ const LIEU = { pays: 'Guinée', mode_travail: 'sur_site' };
 const ent = {
   email: `entreprise.${t}@test.gn`, password: 'MotDePasse123', cgu: true,
   nom_entreprise: `Entreprise Test ${t}`, contact: `+224 6${String(t).slice(-8)}`,
-  secteur_activite: 'Informatique', localisation: 'Kaloum', adresse_siege: 'Rue KA-020, Kaloum, Conakry',
+  secteur_activite: 'Informatique', localisation: 'Kaloum', pays: 'Guinée', adresse_siege: 'Rue KA-020, Kaloum, Conakry',
   forme_juridique: 'sarl', rccm: `GN.TCC.2026.B.${String(t).slice(-5)}`, nif: `NIF${String(t).slice(-9)}`,
   resp_prenom: 'Awa', resp_nom: 'Camara', resp_fonction: 'Directrice RH',
   resp_email: `rh.${t}@test.gn`, resp_telephone: `+224 62${String(t).slice(-7)}`, resp_representant_legal: true,
@@ -177,6 +177,11 @@ for (const type of ['rccm', 'nif', 'identite']) {
 }
 check('Télécharger ma pièce', await call('GET', '/pro/dossier/documents/rccm', { token: tBrouillon }), 200);
 check('Modifier mes informations', await call('PUT', '/pro/dossier', { token: tBrouillon, body: { site_web: 'https://exemple.gn' } }), 200);
+const paysOk = dossier.body?.entreprise?.pays === 'Guinée';
+paysOk ? ok++ : ko++; console.log(`${paysOk ? '✅' : '❌'} Pays du siège enregistré dans le dossier KYC`);
+check('Dossier : pays inconnu refusé', await call('PUT', '/pro/dossier', { token: tBrouillon, body: { pays: 'Atlantide' } }), 422);
+check('Dossier : changer de pays', await call('PUT', '/pro/dossier', { token: tBrouillon, body: { pays: 'Sénégal' } }), 200);
+check('Dossier : revenir en Guinée', await call('PUT', '/pro/dossier', { token: tBrouillon, body: { pays: 'Guinée' } }), 200);
 const soumis = check('Soumettre le dossier', await call('POST', '/pro/dossier/soumettre', { token: tBrouillon }), 200);
 if (soumis.body?.dossier?.entreprise?.statut === 'en_cours') { ok++; console.log('✅ Dossier en cours d\'examen'); } else { ko++; console.log('❌', JSON.stringify(soumis.body).slice(0, 200)); }
 check('Modifier une pièce après soumission -> refusé', await callForm('/pro/dossier/documents/nif', tBrouillon, { fichier: pdf() }), 409);
@@ -742,6 +747,19 @@ console.log('--- Suivi des stages (convention, points d\'étape, évaluation, at
   const mesCand = await call('GET', '/mes-candidatures', { token: tEtu });
   const lien = JSON.stringify(mesCand.body).includes(`"stage":{"id":${sid}`);
   lien ? ok++ : ko++; console.log(`${lien ? '✅' : '❌'} La candidature acceptée mène au dossier de stage`);
+}
+
+console.log('--- Tableau de bord d\'impact (admin)');
+{
+  check('Impact : réservé à l\'admin', await call('GET', '/admin/impact', { token: tEtu }), 403);
+  check('Impact : période inconnue refusée', await call('GET', '/admin/impact?periode=7', { token: tAdm }), 422);
+  const imp = check('Admin -> tableau de bord d\'impact', await call('GET', '/admin/impact?periode=tout', { token: tAdm }), 200);
+  const c = imp.body?.chiffres ?? {};
+  const coherent = c.placements >= 3 && c.candidatures >= c.placements && c.delai_moyen_jours !== null && (imp.body?.evolution ?? []).length === 12
+    && Object.keys(imp.body?.placements_par_nature ?? {}).length >= 2;
+  coherent ? ok++ : ko++; console.log(`${coherent ? '✅' : '❌'} Chiffres cohérents (${c.placements} placements, délai ${c.delai_moyen_jours} j, 12 mois)`);
+  const sansNom = !JSON.stringify(imp.body).includes(etu.nom) && !JSON.stringify(imp.body).includes(etu.email);
+  sansNom ? ok++ : ko++; console.log(`${sansNom ? '✅' : '❌'} Aucune donnée nominative`);
 }
 
 console.log('--- Compte administrateur garanti au démarrage (admin:assurer)');
