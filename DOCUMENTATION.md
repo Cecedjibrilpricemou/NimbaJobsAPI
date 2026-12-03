@@ -1,0 +1,398 @@
+# EmploiStage — Documentation de prise en main
+
+Plateforme qui met en relation **candidats** (étudiants, jeunes diplômés, professionnels) et **entreprises** autour des stages, emplois, alternances et missions freelance, partout en Afrique. Un **administrateur** vérifie les entreprises (KYC) et paramètre le site.
+
+Ce document s'adresse à un développeur ou à une IA qui reprend le projet. Il explique :
+
+1. l'architecture ;
+2. l'installation, du clonage au lancement des serveurs ;
+3. les conventions à respecter ;
+4. ce qui est déjà fait ;
+5. ce qui reste à faire.
+
+---
+
+## 1. Vue d'ensemble
+
+| Élément | Dépôt GitHub | Techno | Port en local |
+|---|---|---|---|
+| API | `GestionStage-api` | Laravel 12, PHP 8.3+, JWT (`tymon/jwt-auth`), Dompdf | `8000` |
+| Front | `GestionStage` | Angular 20 (composants *standalone*, *signals*), SSR hybride (`@angular/ssr` + Express) | `4200` (ou `4201`) |
+| Base de données | — (Docker) | PostgreSQL 16 | `5434` |
+
+```
+Navigateur ──► Front Angular (ng serve)  ── /api/* (proxy.conf.json) ──► API Laravel :8000 ──► PostgreSQL :5434
+```
+
+- Le front appelle toujours `/api/...`. En développement, le proxy d'Angular (`proxy.conf.json`) transmet ces appels à `http://127.0.0.1:8000`. En production, le front et l'API sont sur le même domaine, donc il n'y a pas de problème CORS.
+- **Rôles** (`users.role`) :
+  - `etudiant` : tous les candidats. Le profil précise le type : étudiant, jeune diplômé ou professionnel.
+  - `entreprise`
+  - `admin`
+- **Connexion :** email + mot de passe, puis un **code à 6 chiffres envoyé par email** (OTP) à chaque connexion. Le jeton JWT est stocké côté front.
+
+### Arborescence attendue
+
+Les deux dépôts sont clonés côte à côte, dans un même dossier parent :
+
+```
+GS/
+├── gestion-stage-api/     ← dépôt GestionStage-api
+└── new/myfront/           ← dépôt GestionStage (le chemin n'est pas imposé)
+```
+
+---
+
+## 2. Prérequis
+
+| Outil | Version | Remarque |
+|---|---|---|
+| Git | récente | |
+| Docker Desktop | récente | uniquement pour PostgreSQL en local |
+| PHP | **8.3 minimum** (la CI et la prod utilisent 8.3) | extensions : `pdo_pgsql`, `pgsql`, `mbstring`, `openssl`, `fileinfo`, `gd`, `zip`, `intl` |
+| Composer | 2.x | |
+| Node.js | **22** | npm est fourni avec |
+
+> Sous Windows, le projet a été développé avec PHP installé dans `C:\php85\php.exe` (PHP 8.5).
+> Si ton PHP est ailleurs, adapte la variable `PHP` dans `serve.bat` et passe `PHP_BIN` au script de test (voir 3.6).
+
+---
+
+## 3. Installation : du clonage au lancement des serveurs
+
+### 3.1 Cloner les deux dépôts
+
+```bash
+mkdir GS && cd GS
+git clone https://github.com/<compte>/GestionStage-api.git gestion-stage-api
+git clone https://github.com/<compte>/GestionStage.git new/myfront
+```
+
+Le travail se fait sur la branche **`develop`** :
+
+```bash
+cd gestion-stage-api && git checkout develop && cd ..
+cd new/myfront && git checkout develop && cd ../..
+```
+
+### 3.2 API : configuration
+
+```bash
+cd gestion-stage-api
+composer install
+cp .env.example .env            # Windows : copy .env.example .env
+```
+
+Dans le fichier `.env`, remplis au minimum :
+
+| Variable | Valeur en local |
+|---|---|
+| `DB_CONNECTION` / `DB_HOST` / `DB_PORT` | `pgsql` / `127.0.0.1` / `5434` (déjà dans l'exemple) |
+| `DB_DATABASE` / `DB_USERNAME` | déjà dans l'exemple |
+| `DB_PASSWORD` | **un mot de passe de ton choix** (utilisé aussi pour créer la base Docker) |
+| `FRONT_URL` | `http://localhost:4200` (ou `4201` si tu changes le port du front) |
+| `MAIL_MAILER` | **`log`** en local : aucun email n'est envoyé, les codes sont écrits dans le journal |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | identifiants du compte administrateur à créer |
+| `JWT_SECRET` | rempli automatiquement par la commande ci-dessous |
+
+Génère ensuite les clés :
+
+```bash
+php artisan key:generate
+php artisan jwt:secret
+```
+
+> ⚠️ **Ne jamais committer `.env`.** Il est ignoré par Git. Les modèles versionnés sont `.env.example`, `deploy/.env.production.example` et `deploy/.env.preproduction.example`.
+
+### 3.3 Base de données
+
+```bash
+docker compose up -d        # crée le conteneur gestion_stage_db (PostgreSQL 16, port 5434)
+php artisan migrate         # crée toutes les tables
+php artisan db:seed         # crée le compte admin (ADMIN_EMAIL / ADMIN_PASSWORD)
+php artisan storage:link    # facultatif : lien public vers storage/app/public
+```
+
+Données de démonstration, facultatives (comptes `DEMO_*` du `.env`) :
+
+```bash
+php artisan db:seed --class=DemoSeeder
+```
+
+Pour garantir l'existence du compte admin à tout moment, sans toucher un admin existant :
+
+```bash
+php artisan admin:assurer                    # crée l'admin s'il n'existe pas
+php artisan admin:assurer --reinitialiser    # remet le mot de passe ADMIN_PASSWORD
+```
+
+Docker, pour référence :
+
+```bash
+docker compose down       # arrête la base (données conservées)
+docker compose down -v    # arrête et efface toutes les données
+```
+
+### 3.4 Lancer l'API
+
+- **Windows :** double-clic sur `serve.bat` (ou `.\serve.bat` dans un terminal). Le script démarre la base Docker, puis l'API sur **http://127.0.0.1:8000**. Il masque les avertissements *Deprecated* de PHP 8.5, qui sinon se glisseraient dans les réponses JSON.
+- **Linux / macOS / PHP 8.3 :** `php artisan serve --host=127.0.0.1 --port=8000`
+
+Vérification : http://127.0.0.1:8000/api/sante doit répondre en JSON.
+
+Tâches planifiées, facultatives en local :
+
+```bash
+php artisan schedule:work
+```
+
+| Tâche | Horaire | Rôle |
+|---|---|---|
+| `alertes:envoyer` | 07:15 | emails d'offres recommandées |
+| `kyc:purger` | 03:15 | suppression des pièces KYC après le délai de conservation |
+| `queue:prune-failed` | 03:30 | nettoyage des tâches échouées |
+
+### 3.5 Front : installation et lancement
+
+```bash
+cd new/myfront
+npm ci            # ou npm install
+npm start         # = ng serve → http://localhost:4200
+```
+
+Si le port 4200 est déjà pris (par un autre projet) :
+
+```bash
+npx ng serve --port 4201
+```
+
+Dans ce cas, mets `FRONT_URL=http://localhost:4201` dans le `.env` de l'API.
+
+Le front a besoin de l'API sur le port 8000 : le proxy de `proxy.conf.json` y renvoie tous les appels `/api`.
+
+Build de production, avec rendu serveur :
+
+```bash
+npx ng build
+node dist/myfront/server/server.mjs   # variables : PORT, API_INTERNE, SITE_URL, INDEXATION
+```
+
+> ⚠️ Ne lance pas `ng build` pendant qu'un `ng serve` tourne : le serveur de dev peut se figer ou servir d'anciens gabarits. Arrête `ng serve`, fais le build, puis relance `ng serve`.
+
+### 3.6 Se connecter et tester
+
+1. Ouvre le front. Connexions :
+   - candidat : `/connexion` ;
+   - entreprise : `/pro/connexion` ;
+   - admin : `/back-office/connexion`.
+2. Après le mot de passe, un code à 6 chiffres est demandé. En local (`MAIL_MAILER=log`), il se trouve dans `storage/logs/laravel.log`, sur une ligne `[OTP-DEV] email : 123456`.
+3. Test de bout en bout de l'API. Il crée des comptes jetables et joue les parcours candidat, entreprise et admin (environ 290 vérifications). Il suppose l'API lancée et `MAIL_MAILER=log` :
+
+   ```bash
+   cd gestion-stage-api
+   node scripts/test-api.mjs
+   # PHP ailleurs que C:\php85\php.exe :
+   PHP_BIN=php node scripts/test-api.mjs          # Linux/macOS
+   $env:PHP_BIN="php"; node scripts/test-api.mjs  # PowerShell
+   ```
+
+   Résultat attendu : **toutes les vérifications OK, 0 échec**.
+
+### 3.7 Problèmes fréquents
+
+| Symptôme | Cause / solution |
+|---|---|
+| `SQLSTATE … connection refused` | Docker Desktop n'est pas lancé, ou le port n'est pas 5434 → `docker compose up -d` |
+| Erreurs JSON côté front avec « Deprecated » | PHP 8.4+ : lancer l'API via `serve.bat`, pas `artisan serve` |
+| « Token could not be parsed » / 401 partout | `JWT_SECRET` vide → `php artisan jwt:secret` |
+| Pas de code OTP reçu | Normal en local : il est dans `storage/logs/laravel.log` (`MAIL_MAILER=log`) |
+| `npm install` échoue (ERESOLVE) | Tous les paquets `@angular/*` doivent rester à la **même version** (20.3.x) |
+| `node_modules` verrouillé sous Windows | Arrêter `ng serve` et les processus `esbuild` restants, puis réinstaller |
+| CORS en local | Toujours passer par `/api` (proxy), jamais par `http://127.0.0.1:8000` dans le front |
+
+---
+
+## 4. Organisation du code
+
+### 4.1 API (`gestion-stage-api`)
+
+| Dossier / fichier | Contenu |
+|---|---|
+| `routes/api.php` | Toutes les routes, groupées par middleware : public, `auth:api`, `etudiant`, `entreprise`, `entreprise:dossier`, `adminentreprise`, `admin`, plus des limites de débit (`throttle:*`) |
+| `routes/console.php` | Commandes Artisan maison (`admin:assurer`, `alertes:envoyer`, `kyc:purger`) et planification |
+| `app/Http/Controllers` | `AuthController` (inscription, connexion, OTP), `OffreController`, `CandidatureController`, `ProfileController`, `CvController` (générateur de CV, PDF), `StageController` (dossiers stage, emploi, mission ; conventions ; attestations), `DossierEntrepriseController` et `KycAdminController` (vérification des entreprises), `ParametreController` (textes du site), `RecommandationController`, `SitemapController`, `CompteController` (export RGPD, suppression), `MotDePasseOublieController`, `SanteController` |
+| `app/Services` | Logique métier : `DossierStage`, `Recommandations`, `AlertesOffres`, `OtpConnexionService`, `ReinitialisationMotDePasseService`, `SuppressionCompte`, `CompteAdmin`, `NotificationEntreprise` |
+| `app/Models` | `User`, `Profile`, `Entreprise`, `DocumentEntreprise`, `HistoriqueKyc`, `Offre`, `Candidature`, `Stage`, `SuiviStage`, `Message`, `Parametre`, `OtpConnexion`, `ReinitialisationMotDePasse` |
+| `app/Http/Middleware` | Contrôle des rôles (`Etudiant`, `Entreprise`, `AdminEntreprise`, `Admin`) |
+| `app/Mail` + `resources/views/emails` | Emails : code de connexion, statut KYC, alertes d'offres, notifications de dossier |
+| `resources/views/cv`, `resources/views/stages` | Gabarits PDF : CV (classique, moderne), convention, contrat d'embauche, mission, attestation |
+| `database/migrations` | Schéma complet, en PostgreSQL |
+| `database/seeders` | `AdminSeeder`, `DemoSeeder` |
+| `scripts/test-api.mjs` | Test de bout en bout (voir 3.6) |
+| `deploy/` | Production : README détaillé (Dokploy, CI, préproduction, SonarQube), modèles d'`.env`, script `entrypoint.d/60-admin.sh` |
+| `Dockerfile`, `docker-compose.prod.yml` | Image de prod (`serversideup/php:8.3-fpm-nginx`) avec les services api, worker et scheduler |
+| `docker-compose.yml` | PostgreSQL de **développement** uniquement |
+| `_sauvegarde_*` | Anciennes sauvegardes locales, ignorées par Git |
+
+### 4.2 Front (`myfront`)
+
+| Dossier / fichier | Contenu |
+|---|---|
+| `src/app/app.routes.ts` | Routes. Pages publiques en *lazy loading*. Espaces protégés par `guards/role.guard.ts` et `entreprise-validee.guard.ts` |
+| `src/app/app.routes.server.ts` | Mode de rendu par route : `Server` (SSR) pour les pages publiques, `Client` pour les espaces connectés |
+| `src/server.ts` | Serveur Express : SSR, `robots.txt`, `sitemap.xml` (proxy de l'API), en-têtes de sécurité |
+| `src/app/pages/` | Pages publiques : accueil, connexion, inscriptions candidat et entreprise, OTP, mot de passe oublié, offre publique, page entreprise, vérification d'attestation, CGU, 404 |
+| `src/app/Template/` | Écrans des espaces connectés : tableau de bord, profil, CV, candidatures, offres, dossiers de stage, KYC, administration, paramètres |
+| `src/app/services/` | Appels HTTP par domaine (`Auth`, `offre`, `candidature`, `cv`, `stage`, `kyc`, `parametres`…) |
+| `src/app/shared/` | Composants partagés : `espace-layout` (menu des espaces), `auth-layout`, `entete-publique`, `confirmation`, `toasts`, `saisie-code`… Libellés : `type-offre.ts`, `statut-*.ts`. Référencement : `seo.ts`, `donnees-structurees.ts` |
+| `src/app/shared/preferences/` | **Langue et thème** : `langue.ts`, `traduction.ts` (pipe `t`), `en.ts` (dictionnaire), `theme.ts`, `preferences-affichage.ts` (boutons FR/EN et clair/sombre) |
+| `src/app/interceptors/` | Jeton JWT, en-tête `Accept-Language`, adresse de l'API côté serveur (SSR) |
+| `src/styles.css` | Variables du thème (`--gs-*`), bloc `[data-theme="sombre"]`, composants partagés |
+| `src/environments/` | `API_BASE = '/api'` (dev et prod), DSN Sentry facultatif |
+| `proxy.conf.json` | Redirige `/api` vers `http://127.0.0.1:8000` en développement |
+
+---
+
+## 5. Conventions à respecter
+
+- **Langue du code et de l'interface : français** (noms de variables, commentaires, messages).
+- **Front :**
+  - composants *standalone* et `signal()`/`computed()` ;
+  - pas de `window`/`document`/`localStorage` sans garde navigateur (`isPlatformBrowser`, ou `shared/stockage.ts`), à cause du SSR ;
+  - couleurs : **toujours les variables CSS du thème**, jamais de couleur en dur, sinon le mode sombre casse :
+    - `var(--gs-primaire)` : fonds de marque ;
+    - `var(--gs-primaire-texte)` : texte et liens couleur marque ;
+    - `var(--gs-surface)` / `var(--gs-surface-douce)` : cartes ;
+    - `var(--gs-fond)` : fond de page ;
+    - `var(--gs-sur-fonce)` : texte clair sur un bandeau foncé ;
+    - `var(--gs-texte)`, `var(--gs-texte-doux)`, `var(--gs-bordure)`, `var(--gs-accent)` (vert) ;
+  - texte sur un bouton vert : `var(--gs-primaire)` (contraste).
+- **Traductions :** le **texte français sert de clé**.
+  - Dans un gabarit : `{{ 'Se connecter' | t }}`. Importer `TPipe` depuis `shared/preferences/traduction`.
+  - Ajouter la version anglaise dans `shared/preferences/en.ts`. Sans traduction, le français s'affiche, rien ne casse.
+  - Dans le code TypeScript : injecter `Traduction` et appeler `this.trad.t('Texte')`.
+  - Variables : `'Bonjour {nom}' | t: { nom: prenom }`.
+  - La langue est fixée au démarrage (cookie `gs_langue`). Le bouton FR/EN recharge la page.
+- **API :**
+  - validation dans les contrôleurs (`$request->validate`) ;
+  - logique métier dans `app/Services` ;
+  - chaque route sensible a une limite de débit ;
+  - fichiers privés (CV, pièces KYC) servis uniquement par des routes authentifiées.
+- **Git :**
+  - une branche par chantier, créée depuis `develop` (`feature/...`) ;
+  - PR vers `develop`, puis `develop` → `main` pour la production ;
+  - messages de commit en français, sans information personnelle ni secret ;
+  - `.env` n'est jamais commité. La CI lance Gitleaks sur tout l'historique.
+- **Avant chaque PR :**
+  - `node scripts/test-api.mjs` : 0 échec ;
+  - `npx ng build` : sans erreur ;
+  - vérification visuelle en clair **et** en sombre, en FR **et** en EN.
+
+---
+
+## 6. CI/CD et déploiement (résumé)
+
+Le détail complet se trouve dans `gestion-stage-api/deploy/README.md`.
+
+- **GitHub Actions** (`.github/workflows/ci-cd.yml` dans chaque dépôt), sur les PR et pushes vers `main` et `develop`.
+  - API :
+    - syntaxe PHP, `composer audit` ;
+    - tests de bout en bout sur PostgreSQL ;
+    - Semgrep et Gitleaks ;
+    - SonarQube ;
+    - construction de l'image Docker, avec vérification que l'admin est créé puis conservé après redémarrage.
+  - Front :
+    - build de production, `npm audit` ;
+    - Semgrep et Gitleaks ;
+    - image Docker.
+- **Environnements :**
+  - `develop` → **préproduction** : bandeau « Préproduction », site non indexé (`INDEXATION=non`), emails redirigés vers `MAIL_ALWAYS_TO` ;
+  - `main` → **production**.
+- **Hébergement :** VPS + **Dokploy** (Traefik/HTTPS).
+  - Services de l'API : `api`, `worker` (emails) et `scheduler`.
+  - Le front tourne sur un serveur Node (port 8080).
+  - PostgreSQL est géré par Dokploy.
+- **Déploiement :** il n'a lieu que si toutes les étapes de la CI sont vertes et si `DEPLOY_ACTIVE` (ou `DEPLOY_PREPROD_ACTIVE`) vaut `true`.
+- **Compte admin en production :** créé au démarrage du conteneur par `admin:assurer` (variables `ADMIN_EMAIL` / `ADMIN_PASSWORD`). Un admin existant n'est jamais modifié.
+
+---
+
+## 7. Ce qui est fait
+
+### Socle
+
+- **Comptes et connexion :**
+  - inscription candidat (trois profils : étudiant, jeune diplômé, professionnel) ;
+  - inscription entreprise en 3 étapes ;
+  - connexion JWT + **OTP par email** ;
+  - mot de passe oublié par code ;
+  - acceptation des CGU versionnées ;
+  - export des données et suppression du compte (RGPD).
+- **Entreprises (KYC) :**
+  - dépôt des pièces (RCCM, NIF, pièce d'identité, mandat…) ;
+  - circuit de validation par l'admin (demande de compléments, refus, historique) ;
+  - badge « Entreprise vérifiée » ;
+  - purge automatique des pièces.
+- **Offres :**
+  - types stage, emploi, alternance, freelance ;
+  - pays, ville, mode (sur site, hybride, télétravail), devise ;
+  - publication, expiration ;
+  - pages publiques partageables (WhatsApp, LinkedIn).
+- **Candidatures :**
+  - lettre + CV PDF (ou CV enregistré) ;
+  - statuts (envoyée, consultée, entretien, acceptée, refusée) ;
+  - messages entre l'entreprise et le candidat.
+- **Administration :**
+  - gestion des comptes, offres et candidatures ;
+  - paramètres du site (textes d'accueil, FAQ, contacts, logo, réseaux).
+- **Qualité et sécurité :**
+  - limites de débit, en-têtes de sécurité ;
+  - Sentry (facultatif) ;
+  - SonarQube, Semgrep, Gitleaks ;
+  - accessibilité (contrastes, navigation clavier).
+
+### Évolutions livrées (numérotation du plan d'amélioration)
+
+| N° | Fonctionnalité | Détails |
+|---|---|---|
+| 1 | **Recommandations et alertes email** | Offres recommandées selon le profil (tableau de bord). Email quotidien des nouvelles offres pertinentes, désinscription en un clic (lien signé) |
+| 2 | **SEO** | SSR hybride : pages publiques rendues côté serveur, balises meta et Open Graph, données structurées `JobPosting`/`Organization`, `sitemap.xml`, `robots.txt` |
+| 4 | **Générateur de CV** | Saisie des expériences, formations, langues et liens. Deux modèles (classique, moderne). Aperçu en direct, PDF, utilisation directe pour postuler |
+| 5 | **Suivi de stage** | Dossier ouvert à l'acceptation d'une candidature. Convention à compléter et à valider par les deux parties, PDF. Suivis et commentaires, évaluation finale. **Attestation PDF avec code de vérification** public (`/verifier/:code`) |
+| 5 bis | **Emploi et freelance** | Même dossier selon la nature : contrat (CDI, CDD, intérim…) pour l'emploi, mission pour le freelance. Documents adaptés (embauche, mission, certificat de travail) |
+| 10 | **Préproduction** | Branche `develop`, environnement dédié, admin garanti, emails redirigés, site non indexé |
+| 12 | **Anglais + mode sombre/clair** | Bouton FR/EN et bouton de thème (auto, clair, sombre). Traduits : pages publiques, connexion, inscriptions, mot de passe oublié, menus des espaces, libellés partagés |
+
+---
+
+## 8. Ce qui reste à faire
+
+Ordre de priorité proposé :
+
+| N° | Chantier | Ce qu'il faut faire |
+|---|---|---|
+| 12 (suite) | Traduction complète | Passer au pipe `t` les écrans internes des espaces (tableaux de bord, profil, CV, dossiers, admin), les titres de page (`Seo`) et les notifications (toasts). Traduire les messages d'erreur de l'API selon `Accept-Language` (fichiers `lang/` de Laravel). Prévoir une version anglaise des textes modifiés par l'admin |
+| 11 | **Alléger le front** | Bundle initial ≈ 840 kB pour un budget de 500 kB : charger Bootstrap/Remix Icon à la demande, retirer le CSS inutilisé, découper `styles.css`, vérifier les imports lourds |
+| — | **Pays dans le KYC entreprise** | Ajouter le champ `pays` à l'inscription et au dossier entreprise (API + front + validation de l'identifiant légal selon le pays) |
+| 13 | **Tests navigateur (Playwright)** | Parcours candidat, entreprise et admin de bout en bout, lancés dans la CI |
+| 15 | **Avis des stagiaires** | Après évaluation, le stagiaire note l'entreprise. Affichage sur la page publique de l'entreprise, modération par l'admin |
+| 7 | **WhatsApp** | Notifications (code, statut de candidature) via l'API WhatsApp Business |
+| 18 | **Tableau de bord d'impact** | Statistiques admin : candidats placés, par pays, par filière, délai moyen de recrutement |
+| 16 | **Monétisation** | Offres mises en avant, abonnements entreprise (à définir) |
+| 17 | **Mobile Money** | Paiement (Orange Money, MTN MoMo…) pour la monétisation |
+| 6 | Espace université | **Abandon proposé** : les écoles n'utiliseront pas l'application. À confirmer |
+
+Petites dettes connues :
+
+- `serve.bat` contourne les avertissements PHP 8.5 ; à supprimer après `composer update laravel/framework`.
+- La traduction automatique ne couvre pas les phrases mêlées à des variables : elles sont découpées en morceaux (« Du », « au »…).
+
+---
+
+## 9. Pour une IA qui reprend le projet
+
+- Lire d'abord ce fichier, puis `deploy/README.md` (API), `routes/api.php` et `src/app/app.routes.ts`.
+- Respecter les conventions de la section 5, notamment les couleurs du thème et le pipe `t`.
+- Toute nouvelle fonctionnalité de l'API doit être ajoutée à `scripts/test-api.mjs`.
+- Ne jamais committer `.env`, ni d'information personnelle ou de secret dans les commits et les PR.
+- Travailler sur une branche issue de `develop` et ouvrir la PR vers `develop`.
