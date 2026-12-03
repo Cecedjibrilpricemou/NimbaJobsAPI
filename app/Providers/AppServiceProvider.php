@@ -64,6 +64,11 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('inscription', fn (Request $request) =>
             Limit::perMinute(10)->by('inscription:' . $request->ip()));
 
+        // Point 15 : avis (dépôt, réponse) — compteur propre à chaque action et à chaque compte,
+        // indépendant des autres routes limitées
+        RateLimiter::for('avis', fn (Request $request) =>
+            Limit::perMinute(10)->by('avis:' . ($request->user()?->id ?? $request->ip()) . ':' . $request->route()?->getName()));
+
         // Données personnelles (export, suppression du compte) : 5 / minute par compte
         RateLimiter::for('compte', fn (Request $request) =>
             Limit::perMinute(5)->by('compte:' . ($request->user()?->id ?? $request->ip())));

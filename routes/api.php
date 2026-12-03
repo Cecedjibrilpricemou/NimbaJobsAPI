@@ -125,8 +125,8 @@ Route::middleware('auth:api')->group(function () {
         Route::post('{stage}/annuler', 'annuler')->whereNumber('stage')->name('stages.annuler');
     });
     // Point 15 : avis sur l'entreprise (le contrôleur vérifie le dossier et le rôle)
-    Route::post('stages/{stage}/avis', [\App\Http\Controllers\AvisController::class, 'deposer'])->whereNumber('stage')->middleware('throttle:10,1')->name('avis.deposer');
-    Route::put('avis/{avis}/reponse', [\App\Http\Controllers\AvisController::class, 'repondre'])->whereNumber('avis')->middleware('throttle:10,1')->name('avis.repondre');
+    Route::post('stages/{stage}/avis', [\App\Http\Controllers\AvisController::class, 'deposer'])->whereNumber('stage')->middleware('throttle:avis')->name('avis.deposer');
+    Route::put('avis/{avis}/reponse', [\App\Http\Controllers\AvisController::class, 'repondre'])->whereNumber('avis')->middleware('throttle:avis')->name('avis.repondre');
 
     // Liste des candidatures : le contrôleur filtre selon le rôle
     // (étudiant = les siennes, entreprise = celles de ses offres, admin = toutes)
