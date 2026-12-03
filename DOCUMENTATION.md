@@ -197,6 +197,14 @@ node dist/myfront/server/server.mjs   # variables : PORT, API_INTERNE, SITE_URL,
    ```
 
    Résultat attendu : **toutes les vérifications OK, 0 échec**.
+4. Tests navigateur du front (Playwright). L'API est simulée dans les tests, il n'y a donc besoin ni de base ni d'API :
+
+   ```bash
+   cd new/myfront
+   npx playwright install chromium   # une seule fois
+   npx ng build
+   npm run e2e                       # ou npm run e2e:ui (mode interactif)
+   ```
 
 ### 3.7 Problèmes fréquents
 
@@ -229,6 +237,7 @@ node dist/myfront/server/server.mjs   # variables : PORT, API_INTERNE, SITE_URL,
 | `database/migrations` | Schéma complet, en PostgreSQL |
 | `database/seeders` | `AdminSeeder`, `DemoSeeder` |
 | `scripts/test-api.mjs` | Test de bout en bout (voir 3.6) |
+| `app/Http/Controllers/AvisController.php`, `ImpactController.php` | Avis sur les entreprises (point 15), tableau de bord d'impact (point 18) |
 | `deploy/` | Production : README détaillé (Dokploy, CI, préproduction, SonarQube), modèles d'`.env`, script `entrypoint.d/60-admin.sh` |
 | `Dockerfile`, `docker-compose.prod.yml` | Image de prod (`serversideup/php:8.3-fpm-nginx`) avec les services api, worker et scheduler |
 | `docker-compose.yml` | PostgreSQL de **développement** uniquement |
@@ -249,7 +258,9 @@ node dist/myfront/server/server.mjs   # variables : PORT, API_INTERNE, SITE_URL,
 | `src/app/interceptors/` | Jeton JWT, en-tête `Accept-Language`, adresse de l'API côté serveur (SSR) |
 | `src/styles.css` | Variables du thème (`--gs-*`), bloc `[data-theme="sombre"]`, composants partagés |
 | `src/environments/` | `API_BASE = '/api'` (dev et prod), DSN Sentry facultatif |
+| `outils/alleger-css.mjs` | Génère les versions allégées de Bootstrap, Remix Icon et du thème (voir section 5) |
 | `proxy.conf.json` | Redirige `/api` vers `http://127.0.0.1:8000` en développement |
+| `e2e/`, `playwright.config.ts` | Tests navigateur : `outils.ts` (API simulée, session factice), `serveur-statique.mjs` (sert le build), un fichier `*.spec.ts` par parcours |
 
 ---
 
@@ -267,6 +278,10 @@ node dist/myfront/server/server.mjs   # variables : PORT, API_INTERNE, SITE_URL,
     - `var(--gs-sur-fonce)` : texte clair sur un bandeau foncé ;
     - `var(--gs-texte)`, `var(--gs-texte-doux)`, `var(--gs-bordure)`, `var(--gs-accent)` (vert) ;
   - texte sur un bouton vert : `var(--gs-primaire)` (contraste).
+- **Bootstrap et icônes allégés :** angular.json charge `src/assets/css/*.allege.css`, qui ne gardent que les classes présentes dans le code.
+  - Après avoir utilisé une **nouvelle** classe Bootstrap ou une **nouvelle** icône `ri-…`, lancer `npm run css:alleger` et commiter les fichiers régénérés. La CI échoue sinon (`npm run css:verifier`).
+  - Écrire les noms de classe en entier : une classe construite par concaténation (`'text-bg-' + x`) n'est pas détectée.
+  - Le JavaScript de Bootstrap n'est plus chargé : pas de `data-bs-toggle` ; les menus, fenêtres et onglets sont faits en Angular.
 - **Traductions :** le **texte français sert de clé**.
   - Dans un gabarit : `{{ 'Se connecter' | t }}`. Importer `TPipe` depuis `shared/preferences/traduction`.
   - Ajouter la version anglaise dans `shared/preferences/en.ts`. Sans traduction, le français s'affiche, rien ne casse.
@@ -286,6 +301,7 @@ node dist/myfront/server/server.mjs   # variables : PORT, API_INTERNE, SITE_URL,
 - **Avant chaque PR :**
   - `node scripts/test-api.mjs` : 0 échec ;
   - `npx ng build` : sans erreur ;
+  - `npm run e2e` : tests navigateur au vert ; ajouter un test pour chaque nouvel écran important ;
   - vérification visuelle en clair **et** en sombre, en FR **et** en EN.
 
 ---
@@ -303,6 +319,7 @@ Le détail complet se trouve dans `gestion-stage-api/deploy/README.md`.
     - construction de l'image Docker, avec vérification que l'admin est créé puis conservé après redémarrage.
   - Front :
     - build de production, `npm audit` ;
+    - tests navigateur Playwright sur le build (ordinateur et mobile) ;
     - Semgrep et Gitleaks ;
     - image Docker.
 - **Environnements :**
@@ -361,6 +378,11 @@ Le détail complet se trouve dans `gestion-stage-api/deploy/README.md`.
 | 5 | **Suivi de stage** | Dossier ouvert à l'acceptation d'une candidature. Convention à compléter et à valider par les deux parties, PDF. Suivis et commentaires, évaluation finale. **Attestation PDF avec code de vérification** public (`/verifier/:code`) |
 | 5 bis | **Emploi et freelance** | Même dossier selon la nature : contrat (CDI, CDD, intérim…) pour l'emploi, mission pour le freelance. Documents adaptés (embauche, mission, certificat de travail) |
 | 10 | **Préproduction** | Branche `develop`, environnement dédié, admin garanti, emails redirigés, site non indexé |
+| 15 | **Avis sur les entreprises** | Le candidat note l'entreprise une fois son dossier terminé (note, 4 critères, commentaire). Publication après modération par l'admin, réponse publique unique de l'entreprise, moyenne et avis anonymes sur la page publique |
+| 18 | **Tableau de bord d'impact** | Administration > Impact : placements, délai moyen de recrutement, taux d'acceptation, satisfaction, répartitions par pays, filière, profil et genre, évolution sur 12 mois |
+| — | **Pays dans le KYC entreprise** | Pays du siège obligatoire à l'inscription et dans le dossier, affiché à l'admin et sur la page publique |
+| 11 | **Front allégé** | Chargement initial de 840 à 484 kB (transfert 175 → 129 kB) : JavaScript de Bootstrap retiré (inutilisé), Bootstrap, Remix Icon et le thème de base réduits aux classes réellement utilisées (`npm run css:alleger`) |
+| 13 | **Tests navigateur (Playwright)** | Accueil, langue, thème, connexion avec code, inscription entreprise, pages publiques, administration (accès, impact, modération). Lancés dans la CI |
 | 12 | **Anglais + mode sombre/clair** | Bouton FR/EN et bouton de thème (auto, clair, sombre). Traduits : pages publiques, connexion, inscriptions, mot de passe oublié, menus des espaces, libellés partagés |
 
 ---
@@ -372,12 +394,7 @@ Ordre de priorité proposé :
 | N° | Chantier | Ce qu'il faut faire |
 |---|---|---|
 | 12 (suite) | Traduction complète | Passer au pipe `t` les écrans internes des espaces (tableaux de bord, profil, CV, dossiers, admin), les titres de page (`Seo`) et les notifications (toasts). Traduire les messages d'erreur de l'API selon `Accept-Language` (fichiers `lang/` de Laravel). Prévoir une version anglaise des textes modifiés par l'admin |
-| 11 | **Alléger le front** | Bundle initial ≈ 840 kB pour un budget de 500 kB : charger Bootstrap/Remix Icon à la demande, retirer le CSS inutilisé, découper `styles.css`, vérifier les imports lourds |
-| — | **Pays dans le KYC entreprise** | Ajouter le champ `pays` à l'inscription et au dossier entreprise (API + front + validation de l'identifiant légal selon le pays) |
-| 13 | **Tests navigateur (Playwright)** | Parcours candidat, entreprise et admin de bout en bout, lancés dans la CI |
-| 15 | **Avis des stagiaires** | Après évaluation, le stagiaire note l'entreprise. Affichage sur la page publique de l'entreprise, modération par l'admin |
 | 7 | **WhatsApp** | Notifications (code, statut de candidature) via l'API WhatsApp Business |
-| 18 | **Tableau de bord d'impact** | Statistiques admin : candidats placés, par pays, par filière, délai moyen de recrutement |
 | 16 | **Monétisation** | Offres mises en avant, abonnements entreprise (à définir) |
 | 17 | **Mobile Money** | Paiement (Orange Money, MTN MoMo…) pour la monétisation |
 | 6 | Espace université | **Abandon proposé** : les écoles n'utiliseront pas l'application. À confirmer |
