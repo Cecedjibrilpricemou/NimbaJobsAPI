@@ -84,6 +84,7 @@ class Stage extends Model
     public function entreprise(): BelongsTo { return $this->belongsTo(Entreprise::class); }
     public function etudiant(): BelongsTo { return $this->belongsTo(User::class, 'etudiant_id'); }
     public function suivis(): HasMany { return $this->hasMany(SuiviStage::class)->latest(); }
+    public function avis(): \Illuminate\Database\Eloquent\Relations\HasOne { return $this->hasOne(AvisEntreprise::class); }
 
     public function natureOuStage(): string
     {

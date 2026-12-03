@@ -70,6 +70,11 @@ class CompteController extends Controller
                     'attestation_code' => \App\Models\Stage::formaterCode($s->attestation_code),
                     'points_etape' => $s->suivis->map(fn ($x) => $x->only(['titre', 'contenu', 'commentaire', 'created_at']))->all(),
                 ])->all();
+            // Point 15 : avis déposés sur les entreprises
+            $donnees['avis_entreprises'] = \App\Models\AvisEntreprise::with('entreprise:id,nom_entreprise')
+                ->where('etudiant_id', $user->id)->latest()->get()
+                ->map(fn ($a) => ['entreprise' => $a->entreprise?->nom_entreprise]
+                    + $a->only(['note', 'criteres', 'commentaire', 'statut', 'motif_refus', 'reponse', 'created_at', 'modere_le']))->all();
         }
 
         if ($user->entreprise) {
