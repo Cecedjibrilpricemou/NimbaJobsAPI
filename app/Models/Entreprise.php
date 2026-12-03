@@ -15,6 +15,7 @@ class Entreprise extends Model
         'secteur_activite',
         'contact',
         'localisation',
+        'pays',
         'statut',
         'description',
         'facebook',

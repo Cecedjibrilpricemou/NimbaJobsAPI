@@ -50,6 +50,7 @@ class DemoSeeder extends Seeder
             'secteur_activite' => 'Informatique',
             'contact'          => '+224 620 11 22 33',
             'localisation'     => 'Kaloum, Conakry',
+            'pays'             => 'Guinée',
             'description'      => 'Agence de développement web et mobile basée à Conakry.',
             'statut'           => 'valider',
         ]);
