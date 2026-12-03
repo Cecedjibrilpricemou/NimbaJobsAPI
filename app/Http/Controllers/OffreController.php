@@ -355,6 +355,8 @@ public function entreprisePublique(string $id)
     return response()->json([
         'entreprise' => $entreprise,
         'offres' => $offres->sortBy(fn ($o) => $o->statut === 'expire' ? 1 : 0)->values(),
+        // Point 15 : avis publiés (après modération)
+        'avis' => AvisController::synthese($entreprise),
     ]);
 }
 

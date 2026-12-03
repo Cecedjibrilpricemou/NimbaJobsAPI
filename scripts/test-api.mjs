@@ -594,6 +594,61 @@ console.log('--- Emploi (confirmation d\'embauche) et freelance (fiche de missio
   const natures = new Set((liste.body ?? []).map((s) => s.nature));
   const tous = ['stage', 'emploi', 'mission'].every((n) => natures.has(n));
   tous ? ok++ : ko++; console.log(`${tous ? '✅' : '❌'} Le candidat voit ses dossiers des trois natures`);
+
+  // ---------- Point 15 : avis sur l'entreprise (dossier d'emploi terminé)
+  console.log('--- Avis des candidats sur les entreprises (modération, réponse, page publique)');
+  const avisBon = { note: 4, criteres: { encadrement: 5, apprentissage: 4, ambiance: 4, engagements: 3 },
+    commentaire: 'Équipe accueillante, missions claires et un vrai suivi par le responsable.' };
+  const encours = await ouvrir('stage', 'Avis anticipé');
+  check('Avis : dossier non terminé -> refusé', await call('POST', `/stages/${encours?.id}/avis`, { token: tEtu, body: avisBon }), 422);
+  check('Avis : l\'entreprise ne peut pas se noter', await call('POST', `/stages/${eid}/avis`, { token: tEnt, body: avisBon }), 404);
+  check('Avis : note hors échelle refusée', await call('POST', `/stages/${eid}/avis`, { token: tEtu, body: { ...avisBon, note: 6 } }), 422);
+  check('Avis : critère manquant refusé', await call('POST', `/stages/${eid}/avis`, { token: tEtu, body: { ...avisBon, criteres: { encadrement: 4 } } }), 422);
+  check('Avis : commentaire trop court refusé', await call('POST', `/stages/${eid}/avis`, { token: tEtu, body: { ...avisBon, commentaire: 'Bien.' } }), 422);
+  const depot = check('Avis : déposé par le candidat', await call('POST', `/stages/${eid}/avis`, { token: tEtu, body: avisBon }), 201);
+  const avisId = depot.body?.avis?.id;
+  const attente = depot.body?.avis?.statut === 'en_attente';
+  attente ? ok++ : ko++; console.log(`${attente ? '✅' : '❌'} Avis en attente de modération`);
+
+  const entId = emploi?.entreprise?.id;
+  const pub0 = await call('GET', `/public/entreprises/${entId}`);
+  const invisible = pub0.body?.avis?.nombre === 0 && (pub0.body?.avis?.liste ?? []).length === 0;
+  invisible ? ok++ : ko++; console.log(`${invisible ? '✅' : '❌'} Avis non modéré invisible sur la page publique`);
+  check('Avis : réponse de l\'entreprise avant publication refusée', await call('PUT', `/avis/${avisId}/reponse`, { token: tEnt, body: { reponse: 'Merci beaucoup !' } }), 404);
+  const vueEntAvant = await call('GET', `/stages/${eid}`, { token: tEnt });
+  const cacheEnt = vueEntAvant.body?.avis === null;
+  cacheEnt ? ok++ : ko++; console.log(`${cacheEnt ? '✅' : '❌'} L'entreprise ne voit pas l'avis avant publication`);
+
+  check('Avis : modération réservée à l\'admin', await call('GET', '/admin/avis', { token: tEtu }), 403);
+  const aModerer = check('Admin -> avis à modérer', await call('GET', '/admin/avis', { token: tAdm }), 200);
+  const present = (aModerer.body?.avis ?? []).some((a) => a.id === avisId && a.ecrit_par);
+  present ? ok++ : ko++; console.log(`${present ? '✅' : '❌'} L'admin voit l'avis et son auteur`);
+  check('Admin -> refuser sans motif refusé', await call('PUT', `/admin/avis/${avisId}`, { token: tAdm, body: { decision: 'refuser' } }), 422);
+  check('Admin -> refuser avec motif', await call('PUT', `/admin/avis/${avisId}`, { token: tAdm, body: { decision: 'refuser', motif: 'Merci de retirer le nom du responsable.' } }), 200);
+  const vueRefus = await call('GET', `/stages/${eid}`, { token: tEtu });
+  const corriger = vueRefus.body?.avis?.statut === 'refuse' && !!vueRefus.body?.avis?.motif_refus && vueRefus.body?.a_faire === 'Corriger mon avis' && vueRefus.body?.peut_donner_avis === true;
+  corriger ? ok++ : ko++; console.log(`${corriger ? '✅' : '❌'} Avis refusé : motif visible, correction proposée au candidat`);
+  check('Avis : corrigé par le candidat', await call('POST', `/stages/${eid}/avis`, { token: tEtu, body: { ...avisBon, commentaire: 'Équipe accueillante, missions claires et un bon suivi au quotidien.' } }), 201);
+  check('Admin -> publier l\'avis', await call('PUT', `/admin/avis/${avisId}`, { token: tAdm, body: { decision: 'publier' } }), 200);
+
+  const pub1 = await call('GET', `/public/entreprises/${entId}`);
+  const a0 = pub1.body?.avis?.liste?.[0];
+  const affiche = pub1.body?.avis?.nombre === 1 && pub1.body?.avis?.moyenne === 4 && pub1.body?.avis?.moyennes?.encadrement === 5
+    && /^Salarié · \d{4}$/.test(a0?.auteur ?? '');
+  affiche ? ok++ : ko++; console.log(`${affiche ? '✅' : '❌'} Page publique : moyenne, critères et auteur anonyme (${a0?.auteur})`);
+  const anonyme = !JSON.stringify(pub1.body?.avis ?? {}).includes(etu.nom) && !JSON.stringify(pub1.body?.avis ?? {}).includes(etu.email);
+  anonyme ? ok++ : ko++; console.log(`${anonyme ? '✅' : '❌'} Ni le nom ni l'email du candidat sur la page publique`);
+  check('Avis publié : plus modifiable', await call('POST', `/stages/${eid}/avis`, { token: tEtu, body: avisBon }), 422);
+
+  const vueEnt = await call('GET', `/stages/${eid}`, { token: tEnt });
+  const repondre = vueEnt.body?.avis?.id === avisId && vueEnt.body?.a_faire === 'Répondre à l’avis';
+  repondre ? ok++ : ko++; console.log(`${repondre ? '✅' : '❌'} L'entreprise voit l'avis publié et doit y répondre`);
+  check('Avis : le candidat ne répond pas à la place de l\'entreprise', await call('PUT', `/avis/${avisId}/reponse`, { token: tEtu, body: { reponse: 'Merci !' } }), 404);
+  check('Avis : réponse de l\'entreprise', await call('PUT', `/avis/${avisId}/reponse`, { token: tEnt, body: { reponse: 'Merci pour ce retour, au plaisir de vous revoir.' } }), 200);
+  check('Avis : une seule réponse', await call('PUT', `/avis/${avisId}/reponse`, { token: tEnt, body: { reponse: 'Seconde réponse' } }), 422);
+  const pub2 = await call('GET', `/public/entreprises/${entId}`);
+  const repOk = !!pub2.body?.avis?.liste?.[0]?.reponse;
+  repOk ? ok++ : ko++; console.log(`${repOk ? '✅' : '❌'} Réponse de l'entreprise affichée sous l'avis`);
 }
 
 console.log('--- Offres : pays, télétravail, devise');

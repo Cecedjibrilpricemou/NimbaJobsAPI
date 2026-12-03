@@ -18,7 +18,11 @@ WORKDIR /var/www/html
 
 # Dépendances d'abord (couche mise en cache tant que composer.lock ne change pas)
 COPY --chown=www-data:www-data composer.json composer.lock ./
-RUN composer install --no-dev --no-interaction --no-progress --prefer-dist --no-scripts --no-autoloader
+# GitHub limite parfois les téléchargements anonymes (HTTP 429) : jusqu'à 3 essais espacés
+RUN for essai in 1 2 3; do \
+      composer install --no-dev --no-interaction --no-progress --prefer-dist --no-scripts --no-autoloader && exit 0; \
+      echo "composer install : essai $essai échoué, nouvel essai dans $((essai * 20)) s"; sleep $((essai * 20)); \
+    done; exit 1
 
 COPY --chown=www-data:www-data . .
 RUN composer dump-autoload --optimize --no-dev \
