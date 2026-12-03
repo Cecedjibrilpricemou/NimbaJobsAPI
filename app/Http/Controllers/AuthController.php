@@ -72,7 +72,7 @@ class AuthController extends Controller
     // d'inscription. Sans le statut, l'admin ne pouvait pas savoir quelles
     // entreprises attendaient sa validation.
     $entreprises = User::where('role', 'entreprise')
-        ->with(['entreprise:id,user_id,nom_entreprise,contact,secteur_activite,localisation,statut'])
+        ->with(['entreprise:id,user_id,nom_entreprise,contact,secteur_activite,localisation,pays,statut'])
         ->select('id', 'email', 'role', 'created_at')
         ->latest()
         ->get();
@@ -360,6 +360,7 @@ class AuthController extends Controller
             'forme_juridique'  => ['required', Rule::in(array_keys(Kyc::FORMES))],
             'secteur_activite' => 'required|string|max:100',
             'localisation'     => 'required|string|max:100',
+            'pays'             => ['required', 'string', Rule::in(\App\Support\ProfilCandidat::PAYS)],
             'adresse_siege'    => 'required|string|max:255',
             'site_web'         => 'nullable|url|max:255',
             'contact'          => ['required', 'string', 'max:20', 'regex:/^\+?[0-9 ]{8,20}$/', 'unique:entreprises,contact'],
@@ -377,6 +378,8 @@ class AuthController extends Controller
             'cgu'              => Conditions::REGLE,
         ], [
             'cgu.accepted'           => Conditions::MESSAGE,
+            'pays.required'          => 'Indiquez le pays du siège de l\'entreprise.',
+            'pays.in'                => 'Choisissez un pays dans la liste.',
             'rccm.unique'            => 'Ce numéro RCCM est déjà utilisé par une entreprise inscrite.',
             'nif.unique'             => 'Ce NIF est déjà utilisé par une entreprise inscrite.',
             'numero_agrement.unique' => 'Ce numéro d\'agrément est déjà utilisé.',

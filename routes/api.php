@@ -254,5 +254,8 @@ Route::middleware('auth:api')->group(function () {
         // Point 15 : modération des avis sur les entreprises
         Route::get('admin/avis', [\App\Http\Controllers\AvisController::class, 'index'])->name('admin.avis');
         Route::put('admin/avis/{avis}', [\App\Http\Controllers\AvisController::class, 'moderer'])->whereNumber('avis')->name('admin.avis.moderer');
+
+        // Point 18 : tableau de bord d'impact (agrégats uniquement)
+        Route::get('admin/impact', \App\Http\Controllers\ImpactController::class)->middleware('throttle:statistiques')->name('admin.impact');
     });
 });

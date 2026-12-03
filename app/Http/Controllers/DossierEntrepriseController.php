@@ -45,6 +45,7 @@ class DossierEntrepriseController extends Controller
             'forme_juridique'  => ['sometimes', 'required', Rule::in(array_keys(Kyc::FORMES))],
             'secteur_activite' => 'sometimes|required|string|max:100',
             'localisation'     => 'sometimes|required|string|max:100',
+            'pays'             => ['sometimes', 'required', 'string', Rule::in(\App\Support\ProfilCandidat::PAYS)],
             'adresse_siege'    => 'sometimes|required|string|max:255',
             'site_web'         => 'sometimes|nullable|url|max:255',
             'contact'          => ['sometimes', 'required', 'string', 'max:20', 'regex:/^\+?[0-9 ]{8,20}$/', Rule::unique('entreprises', 'contact')->ignore($e->id)],
@@ -173,7 +174,7 @@ class DossierEntrepriseController extends Controller
 
         $donnees = [
             'entreprise' => $e->only([
-                'id', 'nom_entreprise', 'forme_juridique', 'secteur_activite', 'localisation', 'adresse_siege', 'site_web',
+                'id', 'nom_entreprise', 'forme_juridique', 'secteur_activite', 'localisation', 'pays', 'adresse_siege', 'site_web',
                 'contact', 'rccm', 'nif', 'numero_agrement', 'resp_prenom', 'resp_nom', 'resp_fonction', 'resp_email',
                 'resp_telephone', 'resp_representant_legal', 'statut', 'motif_decision', 'decide_le', 'soumis_le', 'created_at',
             ]),
