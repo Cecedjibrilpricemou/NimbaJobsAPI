@@ -1,14 +1,19 @@
 # ---------------------------------------------------------------------------
 # Production avec Dokploy (type "Docker Compose") — voir deploy/README.md
-#   api       : l'API (Nginx + PHP-FPM, port 8080), migrations au démarrage
-#   worker    : envoi des emails en arrière-plan (codes à 6 chiffres en priorité)
-#   scheduler : tâches planifiées Laravel (purge des pièces KYC à 90 jours…)
+#   nimbajobs-api       : l'API (Nginx + PHP-FPM, port 8080), migrations au démarrage
+#   nimbajobs-worker    : envoi des emails en arrière-plan (codes à 6 chiffres en priorité)
+#   nimbajobs-scheduler : tâches planifiées Laravel (purge des pièces KYC à 90 jours…)
 # Les deux partagent le volume "fichiers" (pièces KYC, CV) : il survit aux
 # déploiements. La base PostgreSQL est un service "Database" de Dokploy.
 # Variables : à saisir dans l'onglet "Environment" de Dokploy.
+#
+# Les services portent le préfixe « nimbajobs- » : ils rejoignent le réseau
+# commun de Dokploy (dokploy-network), où leur nom sert d'adresse. Un nom
+# générique comme « api » y serait partagé avec les autres projets du même
+# serveur, et les appels pourraient arriver sur la mauvaise application.
 # ---------------------------------------------------------------------------
 services:
-  api:
+  nimbajobs-api:
     build: .
     restart: unless-stopped
     env_file: .env
@@ -29,7 +34,7 @@ services:
         # Préproduction : API_ALIAS=gestionstage-api-preprod (deux environnements sur le même réseau Dokploy)
         aliases: ["${API_ALIAS:-gestionstage-api}"]
 
-  worker:
+  nimbajobs-worker:
     build: .
     restart: unless-stopped
     env_file: .env
@@ -42,11 +47,11 @@ services:
       test: ["CMD", "healthcheck-queue"]
       start_period: 20s
     depends_on:
-      api:
+      nimbajobs-api:
         condition: service_healthy
     networks: [dokploy-network]
 
-  scheduler:
+  nimbajobs-scheduler:
     build: .
     restart: unless-stopped
     env_file: .env
@@ -59,7 +64,7 @@ services:
       test: ["CMD", "healthcheck-schedule"]
       start_period: 20s
     depends_on:
-      api:
+      nimbajobs-api:
         condition: service_healthy
     networks: [dokploy-network]
 
