@@ -4,9 +4,9 @@ Architecture sur un seul domaine (`https://votre-domaine.com`) :
 
 ```
 Internet ─► Traefik (Dokploy, HTTPS Let's Encrypt)
-              ├─ /api/...  ─► service "api"       (dépôt GestionStage-api, docker-compose.prod.yml)
-              │               + service "worker"    (emails en arrière-plan, codes en priorité)
-              │               + service "scheduler" (tâches planifiées, même image)
+              ├─ /api/...  ─► service "nimbajobs-api" (dépôt GestionStage-api, docker-compose.prod.yml)
+              │               + service "nimbajobs-worker" (emails en arrière-plan, codes en priorité)
+              │               + service "nimbajobs-scheduler" (tâches planifiées, même image)
               │               + volume "fichiers"   (pièces KYC, CV : conservés entre déploiements)
               └─ le reste   ─► application "front" (dépôt GestionStage, Dockerfile, serveur Node :
                               pages publiques rendues côté serveur, /sitemap.xml, /robots.txt)
@@ -74,22 +74,22 @@ première exécution) et *Require branches to be up to date*. Liste de contourne
   - `APP_KEY` : `php artisan key:generate --show` (en local)
   - `JWT_SECRET` : `php artisan jwt:secret --show` (en local)
   - `DB_HOST` : l'*Internal Host* de la base PostgreSQL de Dokploy
-- *Domains* : service **api**, hôte `votre-domaine.com`, **chemin `/api`** (sans retirer le
+- *Domains* : service **nimbajobs-api**, hôte `votre-domaine.com`, **chemin `/api`** (sans retirer le
   préfixe : les routes Laravel commencent par `/api`), port **8080**, HTTPS activé.
 - Déployer une première fois à la main (*Deploy*). Les migrations s'exécutent au démarrage.
 - **Administrateur** : renseigner `ADMIN_EMAIL` (adresse réelle : le code de connexion y
   est envoyé) et `ADMIN_PASSWORD` (12 caractères minimum). À **chaque démarrage**, l'API
   crée ce compte s'il n'existe pas (`php artisan admin:assurer`, lancé par
   `deploy/entrypoint.d/60-admin.sh` après les migrations) ; un admin existant n'est jamais
-  modifié. Le message apparaît dans l'onglet *Logs* du service `api`. Pour réinitialiser
-  le mot de passe : onglet *Terminal* du conteneur `api`,
+  modifié. Le message apparaît dans l'onglet *Logs* du service `nimbajobs-api`. Pour réinitialiser
+  le mot de passe : onglet *Terminal* du conteneur `nimbajobs-api`,
   `php artisan db:seed --class=AdminSeeder --force` (reprend `ADMIN_PASSWORD`).
 - Vérifier : `https://votre-domaine.com/api/offre` répond.
 
-Le service `worker` envoie les emails en arrière-plan : s'il est arrêté, les codes à
+Le service `nimbajobs-worker` envoie les emails en arrière-plan : s'il est arrêté, les codes à
 6 chiffres ne partent plus (onglet *Logs* du service pour vérifier). Les emails en échec
 définitif sont gardés 7 jours (table `failed_jobs`) ; les renvoyer avec
-`php artisan queue:retry all` dans le terminal du conteneur `api`.
+`php artisan queue:retry all` dans le terminal du conteneur `nimbajobs-api`.
 
 Le volume `fichiers` (pièces KYC, CV) est conservé entre les déploiements : l'inclure dans
 les sauvegardes du VPS (*Volume Backups* dans Dokploy).

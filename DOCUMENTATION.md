@@ -326,7 +326,7 @@ Le détail complet se trouve dans `gestion-stage-api/deploy/README.md`.
   - `develop` → **préproduction** : bandeau « Préproduction », site non indexé (`INDEXATION=non`), emails redirigés vers `MAIL_ALWAYS_TO` ;
   - `main` → **production**.
 - **Hébergement :** VPS + **Dokploy** (Traefik/HTTPS).
-  - Services de l'API : `api`, `worker` (emails) et `scheduler`.
+  - Services de l'API : `nimbajobs-api`, `nimbajobs-worker` (emails) et `nimbajobs-scheduler` (préfixés : le réseau de Dokploy est partagé avec les autres projets du serveur).
   - Le front tourne sur un serveur Node (port 8080).
   - PostgreSQL est géré par Dokploy.
 - **Déploiement :** il n'a lieu que si toutes les étapes de la CI sont vertes et si `DEPLOY_ACTIVE` (ou `DEPLOY_PREPROD_ACTIVE`) vaut `true`.
