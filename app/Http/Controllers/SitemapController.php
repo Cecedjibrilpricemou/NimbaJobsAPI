@@ -34,7 +34,7 @@ class SitemapController extends Controller
             ['loc' => $front . '/confidentialite', 'freq' => 'yearly', 'prio' => '0.2', 'maj' => null],
         ];
 
-        $offres = Offre::whereHas('entreprise', fn ($q) => $q->where('statut', 'valider'))
+        $offres = Offre::visibles()
             ->latest('updated_at')
             ->limit(self::MAX_URLS)
             ->get(['id', 'date_debut', 'date_fin', 'duree', 'statut', 'updated_at']);

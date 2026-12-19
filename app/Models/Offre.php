@@ -23,6 +23,23 @@ class Offre extends Model
      */
     public const EXPERIENCES = ['debutant', 'intermediaire', 'confirme', 'cadre'];
 
+    /**
+     * Lien de candidature externe : adresse complète en https uniquement
+     * (pas de javascript:, http:, mailto:...). Vide = on postule sur Nimba Jobs.
+     */
+    public static function regleLien(bool $obligatoire = false): array
+    {
+        return [$obligatoire ? 'required' : 'nullable', 'string', 'max:500', 'url:https'];
+    }
+
+    /** Messages d'erreur du lien et de l'organisme */
+    public const MESSAGES_LIEN = [
+        'lien_candidature.required' => 'Ajoutez le lien de la page où les candidats postulent.',
+        'lien_candidature.url' => 'Le lien doit être une adresse complète qui commence par https://',
+        'lien_candidature.max' => 'Le lien est trop long (500 caractères au maximum).',
+        'organisme.required' => "Indiquez le nom de l'organisme qui recrute.",
+    ];
+
     /** Mode de travail */
     public const MODES = ['sur_site', 'hybride', 'teletravail'];
 
@@ -47,11 +64,13 @@ class Offre extends Model
 
     protected $fillable = [
         'entreprise_id',
+        'organisme',
         'titre',
         'type',
         'domaine',
         'niveau_requis',
         'experience',
+        'lien_candidature',
         'description',
         'location',
         'pays',
@@ -86,6 +105,31 @@ class Offre extends Model
     public function candidatures(): HasMany
     {
         return $this->hasMany(Candidature::class);
+    }
+
+    /**
+     * Offres visibles du public : celles d'une entreprise validée, et celles
+     * publiées par l'admin pour un organisme (sans compte entreprise).
+     */
+    public function scopeVisibles($query)
+    {
+        return $query->where(fn ($q) => $q
+            ->whereHas('entreprise', fn ($e) => $e->where('statut', 'valider'))
+            ->orWhere(fn ($o) => $o->whereNull('entreprise_id')->whereNotNull('organisme')));
+    }
+
+    /** Même règle que scopeVisibles, pour une offre déjà chargée */
+    public function estVisible(): bool
+    {
+        return $this->entreprise_id
+            ? $this->entreprise?->statut === 'valider'
+            : $this->organisme !== null;
+    }
+
+    /** Nom affiché du recruteur : l'entreprise, sinon l'organisme saisi par l'admin */
+    public function nomRecruteur(): string
+    {
+        return $this->entreprise?->nom_entreprise ?? $this->organisme ?? '';
     }
 
     /**

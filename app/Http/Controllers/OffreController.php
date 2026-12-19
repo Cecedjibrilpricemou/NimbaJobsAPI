@@ -42,8 +42,9 @@ public function index()
     // On ne charge que les champs utiles de l'entreprise (pas user_id, statut...).
     // Seulement les entreprises validées : une entreprise refusée ou suspendue
     // après l'examen KYC ne doit plus apparaître (avant : toutes les offres).
+    // + les offres publiées par l'admin pour un organisme (sans compte entreprise)
     $offres = Offre::with('entreprise:id,nom_entreprise,secteur_activite,localisation,logo')
-        ->whereHas('entreprise', fn ($q) => $q->where('statut', 'valider'))
+        ->visibles()
         ->latest()
         ->get();
 
@@ -52,7 +53,7 @@ public function index()
     $offres->transform(function ($offre) {
         return [
             ...$offre->toArray(),
-            'entreprise_nom' => $offre->entreprise->nom_entreprise ?? 'Entreprise inconnue'
+            'entreprise_nom' => $offre->nomRecruteur() ?: 'Entreprise inconnue'
         ];
     });
 
@@ -118,14 +119,20 @@ public function index()
         return response()->json(['message' => "Non autorisé. Vous n'avez pas la permission de créer une offre."], 403);
     }
 
+    // L'admin publie soit pour une entreprise inscrite (entreprise_id), soit
+    // pour un organisme sans compte (nom libre + lien de candidature obligatoire).
+    $pourOrganisme = $user->role === 'admin' && !$request->filled('entreprise_id');
     $entrepriseId = $user->role === 'admin' ? $request->entreprise_id : $user->entreprise->id;
 
-    $entreprise = Entreprise::find($entrepriseId);
-    if ($user->role === 'admin' && !$entreprise) {
+    $entreprise = $pourOrganisme ? null : Entreprise::find($entrepriseId);
+    if (!$pourOrganisme && !$entreprise) {
         return response()->json(['message' => "L'ID de l'entreprise est manquant ou non valide."], 422);
     }
 
     $validatedData = $request->validate([
+        // Lien externe : admin et entreprises vérifiées ; obligatoire pour un organisme
+        'lien_candidature' => Offre::regleLien($pourOrganisme),
+        ...($pourOrganisme ? ['organisme' => 'required|string|max:150'] : []),
         ...Offre::reglesLieu(),
         'titre' => 'required|string|max:255',
         'description' => 'required|string',
@@ -139,10 +146,12 @@ public function index()
         'date_debut' => 'required|date',
         'date_fin' => 'required|date|after_or_equal:date_debut'
 
-    ]);
+    ], Offre::MESSAGES_LIEN);
 
     $exist = Offre::where('titre', $validatedData['titre'])
-                  ->where('entreprise_id', $entrepriseId)
+                  ->when($pourOrganisme,
+                      fn ($q) => $q->whereNull('entreprise_id')->where('organisme', $validatedData['organisme']),
+                      fn ($q) => $q->where('entreprise_id', $entrepriseId))
                   ->first();
 
     if ($exist) {
@@ -161,7 +170,9 @@ public function index()
         // créée sans salaire provoquait une erreur 500 "Undefined array key".
         'salaire' => $validatedData['salaire'] ?? null,
         'date_debut' => $validatedData['date_debut'],
-        'entreprise_id' => $entrepriseId,
+        'entreprise_id' => $entreprise?->id,
+        'organisme' => $pourOrganisme ? trim($validatedData['organisme']) : null,
+        'lien_candidature' => $validatedData['lien_candidature'] ?? null,
         'date_fin' => $validatedData['date_fin'],
         'type' => $validatedData['type'] ?? 'stage',
         'domaine' => $validatedData['domaine'] ?? null,
@@ -174,7 +185,7 @@ public function index()
     return response()->json([
         'message' => 'Enregistrement effectué avec succès.',
         'offre' => $offre,
-        'entreprise_nom' => $entreprise->nom_entreprise,
+        'entreprise_nom' => $offre->nomRecruteur(),
         'is_admin' => $user->role === 'admin'
     ], 201);
 }
@@ -271,7 +282,12 @@ public function index()
         'experience' => ['nullable', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
                 'date_debut' => 'required|date',
                 'date_fin' => 'required|date|after_or_equal:date_debut',
-            ]);
+                // Offre d'organisme (sans entreprise) : nom et lien restent obligatoires
+                'lien_candidature' => Offre::regleLien(!$offre->entreprise_id),
+                ...(!$offre->entreprise_id ? ['organisme' => 'required|string|max:150'] : []),
+            ], Offre::MESSAGES_LIEN);
+            // Champ absent = lien retiré (on postule de nouveau sur Nimba Jobs)
+            $validatedData['lien_candidature'] ??= null;
 
             $offre->update($validatedData);
             // Lot 2 : statut recalculé APRÈS la modification (les dates ont pu changer)
@@ -328,15 +344,15 @@ public function publique(string $id)
     $offre = Offre::with('entreprise:id,nom_entreprise,secteur_activite,localisation,description,logo,linkedin,facebook,instagram,statut')
         ->find($id);
 
-    // Offre inexistante ou entreprise non validée : rien à montrer
-    if (!$offre || $offre->entreprise?->statut !== 'valider') {
+    // Offre inexistante, entreprise non validée (ou offre d'organisme incomplète) : rien à montrer
+    if (!$offre || !$offre->estVisible()) {
         return response()->json(['message' => "Cette offre n'existe pas ou n'est plus disponible."], 404);
     }
 
     $offre->rafraichirStatut();
-    $offre->entreprise->makeHidden('statut');
+    $offre->entreprise?->makeHidden('statut');
 
-    return response()->json($offre);
+    return response()->json([...$offre->toArray(), 'entreprise_nom' => $offre->nomRecruteur()]);
 }
 
 /**

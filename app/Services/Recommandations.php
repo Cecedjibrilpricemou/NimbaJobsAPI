@@ -45,7 +45,7 @@ class Recommandations
         $dejaPostulees = Candidature::where('user_id', $profil->user_id)->pluck('offre_id')->all();
 
         $offres = Offre::with('entreprise:id,nom_entreprise,logo')
-            ->whereHas('entreprise', fn ($q) => $q->where('statut', 'valider'))
+            ->visibles()
             ->whereNotIn('id', $dejaPostulees)
             ->whereDate('date_fin', '>=', now()->toDateString())
             ->when($publieesDepuis, fn ($q) => $q->where('created_at', '>', $publieesDepuis))
