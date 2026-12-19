@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Validator;
  *  DELETE /parametres/logo   admin  : retour à l'icône par défaut
  *  GET    /parametres/logo   public : lecture du logo
  *
- *  POST   /parametres/photos/{emplacement}   admin  : envoi d'une photo de l'accueil (JPG, PNG, WebP — 2 Mo max)
+ *  POST   /parametres/photos/{emplacement}   admin  : envoi d'une photo du site (JPG, PNG, WebP — 2 Mo max)
  *  DELETE /parametres/photos/{emplacement}   admin  : retour à la photo d'origine du site
  *  GET    /parametres/photos/{emplacement}   public : lecture de la photo
  *  emplacement : accueil_1, accueil_2, accueil_3 (haut de page) ou entreprises (bloc entreprises)
@@ -28,8 +28,8 @@ class ParametreController extends Controller
     private const DOSSIER_LOGO = 'branding';
     private const DOSSIER_PHOTOS = 'branding/photos';
 
-    /** Emplacements des photos de l'accueil (clé de paramètre : "photo_" + emplacement). */
-    public const EMPLACEMENTS_PHOTOS = ['accueil_1', 'accueil_2', 'accueil_3', 'entreprises'];
+    /** Emplacements des photos du site (clé de paramètre : "photo_" + emplacement). */
+    public const EMPLACEMENTS_PHOTOS = ['accueil_1', 'accueil_2', 'accueil_3', 'entreprises', 'connexion', 'connexion_pro'];
 
     public function index()
     {

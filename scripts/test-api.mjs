@@ -434,6 +434,10 @@ check('Admin -> emplacement de photo inconnu', await callForm('/parametres/photo
 const photo = await fetch(API + '/parametres/photos/accueil_1');
 check('Lecture publique de la photo', { status: photo.status, body: photo.headers.get('content-type') }, 200);
 check('Admin -> rétablir la photo d\'origine', await call('DELETE', '/parametres/photos/accueil_1', { token: tAdm }), 200);
+// Photos des pages de connexion (candidats, entreprises)
+check('Admin -> photo de la connexion pro', await callForm('/parametres/photos/connexion_pro', tAdm, { photo: { blob: new Blob([png], { type: 'image/png' }), nom: 'photo.png' } }), 200);
+check('Lecture publique de la photo de connexion', { status: (await fetch(API + '/parametres/photos/connexion_pro')).status }, 200);
+check('Admin -> rétablir la photo de connexion', await call('DELETE', '/parametres/photos/connexion_pro', { token: tAdm }), 200);
 check('Restauration des paramètres d\'origine', await call('PUT', '/parametres', { token: tAdm, body: origine }), 200);
 
 console.log('--- Priorité 2 : types d\'offre, pages publiques, suivi, CV de profil');

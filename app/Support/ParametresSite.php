@@ -27,12 +27,14 @@ class ParametresSite
         'titre_onglet'       => ['Nimba Jobs — Stages et emplois en Guinée', 'required|string|max:80'],
         'logo_url'           => [null, 'prohibited'], // géré par l'envoi de logo uniquement
 
-        // ----- Photos de l'accueil (null = photo d'origine fournie par le site) -----
+        // ----- Photos du site (null = photo d'origine fournie par le site) -----
         // Gérées par l'envoi de fichier uniquement (ParametreController::envoyerPhoto)
         'photo_accueil_1'    => [null, 'prohibited'],
         'photo_accueil_2'    => [null, 'prohibited'],
         'photo_accueil_3'    => [null, 'prohibited'],
         'photo_entreprises'  => [null, 'prohibited'],
+        'photo_connexion'    => [null, 'prohibited'], // connexion et inscription des candidats
+        'photo_connexion_pro' => [null, 'prohibited'], // connexion et inscription des entreprises
 
         // ----- Contact et réseaux (vide = non affiché) -----
         'telephone'          => ['+224 627 08 26 01', 'nullable|string|max:30|regex:/^\+?[0-9 ()-]{6,30}$/'],
