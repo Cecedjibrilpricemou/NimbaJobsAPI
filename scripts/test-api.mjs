@@ -513,6 +513,35 @@ else { ko++; console.log('❌ Modification :', JSON.stringify(majOrg.body.offre)
 check('Admin : relire l\'offre (formulaire de modification)', await call('GET', `/offre/${orgId}`, { token: tAdm }), 200);
 check('Admin : supprimer l\'offre d\'organisme', await call('DELETE', `/offre/${orgId}`, { token: tAdm }), 200);
 
+
+console.log('--- Lot 3 : offres de bourses');
+const corpsBourse = { titre: `Bourse de master ${t}`, description: 'Bourse d\'études complète', duree: '2 ans', pays: 'Maroc',
+  date_debut: today, date_fin: fin, type: 'bourse', niveau_requis: 'Licence (Bac+3)' };
+check('Bourse : ce que couvre la bourse inconnu -> refusé', await call('POST', '/offre', { token: tEnt, body: { ...corpsBourse, couverture: ['repas'] } }), 422);
+check('Bourse : pays d\'études obligatoire', await call('POST', '/offre', { token: tEnt, body: { ...corpsBourse, pays: undefined } }), 422);
+const bourse = check('Entreprise : publier une bourse (sans ville ni mode de travail)', await call('POST', '/offre', { token: tEnt, body: {
+  ...corpsBourse, couverture: ['scolarite', 'allocation', 'scolarite'], salaire: 100000, devise: 'XOF', mode_travail: 'teletravail',
+} }), 201);
+const bo = bourse.body.offre ?? {};
+if (bo.type === 'bourse' && JSON.stringify(bo.couverture) === '["scolarite","allocation"]' && bo.salaire === null && bo.devise === null && bo.mode_travail === 'sur_site') {
+  ok++; console.log('✅ Bourse : couverture gardée, ni rémunération ni mode de travail');
+} else { ko++; console.log('❌ Bourse :', JSON.stringify(bourse.body ?? {}).slice(0, 300)); }
+const pubBourse = check('Bourse : page publique', await call('GET', `/public/offres/${bo.id}`), 200);
+if (pubBourse.body.type === 'bourse' && pubBourse.body.couverture?.length === 2) { ok++; console.log('✅ Bourse : couverture publique'); }
+else { ko++; console.log('❌ Bourse publique :', JSON.stringify(pubBourse.body ?? {}).slice(0, 200)); }
+const majBourse = check('Bourse : modifier sans renvoyer le type', await call('PUT', `/offre/${bo.id}`, { token: tEnt, body: { ...corpsBourse, type: undefined, couverture: ['logement'] } }), 200);
+if (majBourse.body.offre?.type === 'bourse' && JSON.stringify(majBourse.body.offre?.couverture) === '["logement"]') { ok++; console.log('✅ Bourse modifiée'); }
+else { ko++; console.log('❌ Bourse modifiée :', JSON.stringify(majBourse.body ?? {}).slice(0, 200)); }
+check('Bourse devenue emploi : mode de travail exigé', await call('PUT', `/offre/${bo.id}`, { token: tEnt, body: { ...corpsBourse, type: 'emploi' } }), 422);
+const enEmploi = check('Bourse devenue emploi', await call('PUT', `/offre/${bo.id}`, { token: tEnt, body: { ...corpsBourse, ...LIEU, location: 'Rabat', type: 'emploi', couverture: ['logement'] } }), 200);
+if (enEmploi.body.offre?.couverture === null) { ok++; console.log('✅ Couverture retirée hors bourse'); }
+else { ko++; console.log('❌ Couverture :', enEmploi.body.offre?.couverture); }
+check('Supprimer la bourse de test', await call('DELETE', `/offre/${bo.id}`, { token: tEnt }), 200);
+const bourseOrg = check('Admin : bourse d\'un organisme avec lien', await call('POST', '/offre', { token: tAdm, body: {
+  ...corpsBourse, titre: `Bourse d'excellence ${t}`, organisme: 'Fondation Exemple', lien_candidature: 'https://exemple.org/bourses', couverture: ['scolarite', 'voyage', 'assurance'],
+} }), 201);
+check('Admin : supprimer la bourse d\'organisme', await call('DELETE', `/offre/${bourseOrg.body.offre?.id}`, { token: tAdm }), 200);
+
 check('Page publique d\'une offre inexistante -> 404', await call('GET', '/public/offres/99999999'), 404);
 check('Page publique de l\'entreprise', await call('GET', `/public/entreprises/${pub.body.entreprise_id ?? pub.body.entreprise?.id}`), 200);
 

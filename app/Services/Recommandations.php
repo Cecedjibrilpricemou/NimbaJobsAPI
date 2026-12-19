@@ -31,8 +31,8 @@ class Recommandations
     public const SCORE_ALERTE = 6;
 
     private const TYPES_PAR_PROFIL = [
-        'etudiant' => ['stage', 'alternance'],
-        'diplome' => ['emploi', 'stage', 'alternance'],
+        'etudiant' => ['stage', 'alternance', 'bourse'],
+        'diplome' => ['emploi', 'stage', 'alternance', 'bourse'],
         'professionnel' => ['emploi', 'freelance'],
     ];
 
