@@ -88,6 +88,8 @@ Route::post('envoyer-message', [MessageController::class, 'store'])
 // Paramètres du site (nom, contact, textes de l'accueil, FAQ, logo) — lecture publique
 Route::get('parametres', [ParametreController::class, 'index'])->name('parametres.index');
 Route::get('parametres/logo', [ParametreController::class, 'logo'])->name('parametres.logo');
+Route::get('parametres/photos/{emplacement}', [ParametreController::class, 'photo'])
+    ->whereIn('emplacement', ParametreController::EMPLACEMENTS_PHOTOS)->name('parametres.photo');
 
 // Statistiques globales (simples compteurs, aucune donnée personnelle)
 Route::get('nombre-etudiants', [UserController::class, 'nombreEtudiants'])->name('stats.etudiants');
@@ -250,6 +252,10 @@ Route::middleware('auth:api')->group(function () {
         Route::put('parametres', [ParametreController::class, 'update'])->name('admin.parametres.update');
         Route::post('parametres/logo', [ParametreController::class, 'envoyerLogo'])->name('admin.parametres.logo');
         Route::delete('parametres/logo', [ParametreController::class, 'supprimerLogo'])->name('admin.parametres.logo.supprimer');
+        Route::post('parametres/photos/{emplacement}', [ParametreController::class, 'envoyerPhoto'])
+            ->whereIn('emplacement', ParametreController::EMPLACEMENTS_PHOTOS)->name('admin.parametres.photo');
+        Route::delete('parametres/photos/{emplacement}', [ParametreController::class, 'supprimerPhoto'])
+            ->whereIn('emplacement', ParametreController::EMPLACEMENTS_PHOTOS)->name('admin.parametres.photo.supprimer');
 
         // Point 15 : modération des avis sur les entreprises
         Route::get('admin/avis', [\App\Http\Controllers\AvisController::class, 'index'])->name('admin.avis');
