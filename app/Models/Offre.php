@@ -14,8 +14,11 @@ class Offre extends Model
     public const STATUT_EN_COURS   = 'en_cours';   // période de stage en cours
     public const STATUT_EXPIRE     = 'expire';     // date de fin dépassée
 
-    /** Types d'offres (priorité 2 : pas seulement des stages) */
-    public const TYPES = ['stage', 'emploi', 'alternance', 'freelance'];
+    /** Types d'offres (priorité 2 : pas seulement des stages ; lot 3 : bourses) */
+    public const TYPES = ['stage', 'emploi', 'alternance', 'freelance', 'bourse'];
+
+    /** Ce que couvre une bourse */
+    public const COUVERTURES = ['scolarite', 'allocation', 'logement', 'voyage', 'assurance'];
 
     /**
      * Expérience demandée (vide = non précisé) :
@@ -30,6 +33,21 @@ class Offre extends Model
     public static function regleLien(bool $obligatoire = false): array
     {
         return [$obligatoire ? 'required' : 'nullable', 'string', 'max:500', 'url:https'];
+    }
+
+    /**
+     * Ajuste les champs selon le type : une bourse n'a ni rémunération ni mode
+     * de travail (valeur par défaut gardée en base) ; seule une bourse a une couverture.
+     */
+    public static function preparerSelonType(array $donnees, string $type): array
+    {
+        if ($type !== 'bourse') {
+            return [...$donnees, 'couverture' => null];
+        }
+
+        $couverture = array_values(array_unique($donnees['couverture'] ?? []));
+
+        return [...$donnees, 'salaire' => null, 'devise' => null, 'mode_travail' => 'sur_site', 'couverture' => $couverture ?: null];
     }
 
     /** Messages d'erreur du lien et de l'organisme */
@@ -50,9 +68,23 @@ class Offre extends Model
         'MZN', 'ZMW', 'AOA', 'KMF', 'MUR', 'SCR', 'SDG', 'SSP', 'SOS', 'LYD', 'STN', 'EUR', 'USD',
     ];
 
-    /** Règles communes à la création et à la modification d'une offre */
-    public static function reglesLieu(): array
+    /**
+     * Règles communes à la création et à la modification d'une offre.
+     * Bourse : pays d'études obligatoire, ville facultative, ni mode de
+     * travail ni rémunération, mais ce que couvre la bourse.
+     */
+    public static function reglesLieu(?string $type = null): array
     {
+        if ($type === 'bourse') {
+            return [
+                'pays' => ['required', \Illuminate\Validation\Rule::in(\App\Support\ProfilCandidat::PAYS)],
+                'location' => 'nullable|string|max:255',
+                // Les doublons éventuels sont retirés par preparerSelonType()
+                'couverture' => ['nullable', 'array', 'max:10'],
+                'couverture.*' => [\Illuminate\Validation\Rule::in(self::COUVERTURES)],
+            ];
+        }
+
         return [
             'pays' => ['required', \Illuminate\Validation\Rule::in(\App\Support\ProfilCandidat::PAYS)],
             'mode_travail' => ['required', \Illuminate\Validation\Rule::in(self::MODES)],
@@ -71,6 +103,7 @@ class Offre extends Model
         'niveau_requis',
         'experience',
         'lien_candidature',
+        'couverture',
         'description',
         'location',
         'pays',
@@ -94,6 +127,7 @@ class Offre extends Model
             'date_debut' => 'date:Y-m-d',
             'date_fin'   => 'date:Y-m-d',
             'salaire'    => 'decimal:2',
+            'couverture' => 'array',
         ];
     }
 

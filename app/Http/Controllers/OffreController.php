@@ -133,13 +133,13 @@ public function index()
         // Lien externe : admin et entreprises vérifiées ; obligatoire pour un organisme
         'lien_candidature' => Offre::regleLien($pourOrganisme),
         ...($pourOrganisme ? ['organisme' => 'required|string|max:150'] : []),
-        ...Offre::reglesLieu(),
+        ...Offre::reglesLieu($request->input('type')),
         'titre' => 'required|string|max:255',
         'description' => 'required|string',
         'duree' => 'required|string|max:10',
         'salaire' => 'nullable|numeric|min:0|max:9999999999', // montants élevés courants (GNF, XOF…)
         // Priorité 2 : type d'offre, domaine et niveau requis
-        'type' => 'sometimes|in:stage,emploi,alternance,freelance',
+        'type' => ['sometimes', \Illuminate\Validation\Rule::in(Offre::TYPES)],
         'domaine' => 'nullable|string|max:100',
         'niveau_requis' => 'nullable|string|max:60',
         'experience' => ['nullable', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
@@ -147,6 +147,8 @@ public function index()
         'date_fin' => 'required|date|after_or_equal:date_debut'
 
     ], Offre::MESSAGES_LIEN);
+    // Lot 3 : bourse -> ni rémunération ni mode de travail ; couverture seulement pour une bourse
+    $validatedData = Offre::preparerSelonType($validatedData, $validatedData['type'] ?? 'stage');
 
     $exist = Offre::where('titre', $validatedData['titre'])
                   ->when($pourOrganisme,
@@ -164,6 +166,7 @@ public function index()
         'location' => $validatedData['location'] ?? null,
         'pays' => $validatedData['pays'],
         'mode_travail' => $validatedData['mode_travail'],
+        'couverture' => $validatedData['couverture'],
         'devise' => $validatedData['devise'] ?? null,
         'duree' => $validatedData['duree'],
         // "?? null" : le salaire est facultatif (nullable) ; sans ça, une offre
@@ -269,14 +272,15 @@ public function index()
 
         if ($user->role === 'admin' || ($user->role === 'entreprise' && $user->entreprise && (int) $offre->entreprise_id === (int) $user->entreprise->id)) {
 
+            $type = $request->input('type', $offre->type ?? 'stage');
             $validatedData = $request->validate([
-                ...Offre::reglesLieu(),
+                ...Offre::reglesLieu($type),
                 'titre' => 'required|string|max:255',
                 'description' => 'required|string',
                 'duree' => 'required|string|max:10',
                 'salaire' => 'nullable|numeric|min:0|max:9999999999', // montants élevés courants (GNF, XOF…)
         // Priorité 2 : type d'offre, domaine et niveau requis
-        'type' => 'sometimes|in:stage,emploi,alternance,freelance',
+        'type' => ['sometimes', \Illuminate\Validation\Rule::in(Offre::TYPES)],
         'domaine' => 'nullable|string|max:100',
         'niveau_requis' => 'nullable|string|max:60',
         'experience' => ['nullable', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
@@ -288,6 +292,7 @@ public function index()
             ], Offre::MESSAGES_LIEN);
             // Champ absent = lien retiré (on postule de nouveau sur Nimba Jobs)
             $validatedData['lien_candidature'] ??= null;
+            $validatedData = Offre::preparerSelonType($validatedData, $type);
 
             $offre->update($validatedData);
             // Lot 2 : statut recalculé APRÈS la modification (les dates ont pu changer)
