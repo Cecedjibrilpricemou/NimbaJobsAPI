@@ -464,6 +464,55 @@ const majExp = check('Modifier l\'expérience (2 à 5 ans)', await call('PUT', `
 const sansExp = check('Expérience « non précisé »', await call('PUT', `/offre/${altId}`, { token: tEnt, body: { ...corpsAlt, experience: null } }), 200);
 if (majExp.body.offre?.experience === 'intermediaire' && sansExp.body.offre?.experience === null) { ok++; console.log('✅ Expérience modifiée puis retirée'); }
 else { ko++; console.log('❌ Expérience modifiée :', majExp.body.offre?.experience, sansExp.body.offre?.experience); }
+
+console.log('--- Lot 2 : lien de candidature externe, offres d\'organisme (admin)');
+const corpsLien = { ...LIEU, titre: `Chargé de projet ${t}`, description: 'Offre avec lien externe', duree: '12 mois', location: 'Conakry',
+  date_debut: today, date_fin: fin, type: 'emploi' };
+for (const [libelle, lien] of [['http://', 'http://exemple.org/postuler'], ['javascript:', 'javascript:alert(1)'], ['sans https', 'exemple.org/postuler']]) {
+  check(`Lien de candidature ${libelle} refusé`, await call('POST', '/offre', { token: tEnt, body: { ...corpsLien, lien_candidature: lien } }), 422);
+}
+const offreLien = check('Entreprise vérifiée : offre avec lien externe', await call('POST', '/offre', { token: tEnt, body: { ...corpsLien, lien_candidature: 'https://exemple.org/postuler' } }), 201);
+const lienId = offreLien.body.offre?.id;
+const pubLien = check('Page publique : lien de candidature', await call('GET', `/public/offres/${lienId}`), 200);
+if (pubLien.body.lien_candidature === 'https://exemple.org/postuler') { ok++; console.log('✅ Lien externe public'); }
+else { ko++; console.log('❌ Lien :', pubLien.body.lien_candidature); }
+check('Postuler sur Nimba Jobs à une offre à lien externe -> refusé', await call('POST', '/postuler', { token: tEtu, body: {
+  offre_id: lienId, lettre_motivation: lettre,
+} }), 422);
+const sansLien = check('Retirer le lien (retour à la candidature sur Nimba Jobs)', await call('PUT', `/offre/${lienId}`, { token: tEnt, body: corpsLien }), 200);
+if (sansLien.body.offre?.lien_candidature === null) { ok++; console.log('✅ Lien retiré'); }
+else { ko++; console.log('❌ Lien non retiré :', sansLien.body.offre?.lien_candidature); }
+check('Entreprise : champ organisme ignoré', await call('PUT', `/offre/${lienId}`, { token: tEnt, body: { ...corpsLien, organisme: 'Autre nom' } }), 200);
+const relueLien = await call('GET', `/public/offres/${lienId}`);
+if (relueLien.body.organisme === null && relueLien.body.entreprise_id) { ok++; console.log('✅ Une entreprise ne peut pas se renommer en organisme'); }
+else { ko++; console.log('❌ Organisme :', relueLien.body.organisme); }
+check('Supprimer l\'offre à lien', await call('DELETE', `/offre/${lienId}`, { token: tEnt }), 200);
+
+const corpsOrg = { ...LIEU, titre: `Assistant de programme ${t}`, description: 'Offre publiée par l\'admin', duree: '6 mois', location: 'Conakry',
+  date_debut: today, date_fin: fin, type: 'emploi' };
+check('Étudiant -> publier une offre refusé', await call('POST', '/offre', { token: tEtu, body: { ...corpsOrg, organisme: 'X', lien_candidature: 'https://exemple.org' } }), 403);
+check('Admin : offre sans entreprise ni organisme -> refusé', await call('POST', '/offre', { token: tAdm, body: { ...corpsOrg, lien_candidature: 'https://exemple.org/postuler' } }), 422);
+check('Admin : offre d\'organisme sans lien -> refusé', await call('POST', '/offre', { token: tAdm, body: { ...corpsOrg, organisme: 'Fondation Exemple' } }), 422);
+const offreOrg = check('Admin : publier pour un organisme', await call('POST', '/offre', { token: tAdm, body: { ...corpsOrg, organisme: 'Fondation Exemple', lien_candidature: 'https://exemple.org/postuler' } }), 201);
+const orgId = offreOrg.body.offre?.id;
+if (offreOrg.body.offre?.entreprise_id === null && offreOrg.body.entreprise_nom === 'Fondation Exemple') { ok++; console.log('✅ Offre d\'organisme sans compte entreprise'); }
+else { ko++; console.log('❌ Organisme :', JSON.stringify(offreOrg.body).slice(0, 200)); }
+const listeOrg = check('Liste publique des offres', await call('GET', '/offre'), 200);
+const dansListe = (listeOrg.body ?? []).find((o) => o.id === orgId);
+if (dansListe?.entreprise_nom === 'Fondation Exemple') { ok++; console.log('✅ Offre d\'organisme visible sur l\'accueil'); }
+else { ko++; console.log('❌ Offre d\'organisme absente de la liste'); }
+const pubOrg = check('Page publique de l\'offre d\'organisme', await call('GET', `/public/offres/${orgId}`), 200);
+if (pubOrg.body.entreprise === null && pubOrg.body.entreprise_nom === 'Fondation Exemple') { ok++; console.log('✅ Page publique sans entreprise'); }
+else { ko++; console.log('❌ Page publique :', JSON.stringify(pubOrg.body).slice(0, 200)); }
+check('Postuler sur Nimba Jobs à une offre d\'organisme -> refusé', await call('POST', '/postuler', { token: tEtu, body: { offre_id: orgId, lettre_motivation: lettre } }), 422);
+check('Entreprise -> modifier l\'offre de l\'admin refusé', await call('PUT', `/offre/${orgId}`, { token: tEnt, body: { ...corpsOrg, organisme: 'X', lien_candidature: 'https://exemple.org' } }), 403);
+check('Admin : retirer le lien d\'une offre d\'organisme -> refusé', await call('PUT', `/offre/${orgId}`, { token: tAdm, body: { ...corpsOrg, organisme: 'Fondation Exemple' } }), 422);
+const majOrg = check('Admin : modifier l\'offre d\'organisme', await call('PUT', `/offre/${orgId}`, { token: tAdm, body: { ...corpsOrg, organisme: 'Fondation Exemple Afrique', lien_candidature: 'https://exemple.org/candidater' } }), 200);
+if (majOrg.body.offre?.organisme === 'Fondation Exemple Afrique' && majOrg.body.offre?.lien_candidature === 'https://exemple.org/candidater') { ok++; console.log('✅ Organisme et lien modifiés'); }
+else { ko++; console.log('❌ Modification :', JSON.stringify(majOrg.body.offre).slice(0, 200)); }
+check('Admin : relire l\'offre (formulaire de modification)', await call('GET', `/offre/${orgId}`, { token: tAdm }), 200);
+check('Admin : supprimer l\'offre d\'organisme', await call('DELETE', `/offre/${orgId}`, { token: tAdm }), 200);
+
 check('Page publique d\'une offre inexistante -> 404', await call('GET', '/public/offres/99999999'), 404);
 check('Page publique de l\'entreprise', await call('GET', `/public/entreprises/${pub.body.entreprise_id ?? pub.body.entreprise?.id}`), 200);
 

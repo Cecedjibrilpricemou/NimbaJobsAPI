@@ -19,7 +19,7 @@ class RecommandationController extends Controller
 
         $limite = min(max((int) $request->query('limite', 6), 1), 12);
         $recos = Recommandations::pour($profil, $limite)->map(fn ($r) => [
-            'offre' => [...$r['offre']->toArray(), 'entreprise_nom' => $r['offre']->entreprise?->nom_entreprise],
+            'offre' => [...$r['offre']->toArray(), 'entreprise_nom' => $r['offre']->nomRecruteur()],
             'score' => $r['score'],
             'raisons' => $r['raisons'],
         ]);

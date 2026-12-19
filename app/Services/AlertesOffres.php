@@ -42,7 +42,7 @@ class AlertesOffres
 
                     $offres = $recos->map(fn ($r) => [
                         'titre' => $r['offre']->titre,
-                        'entreprise' => $r['offre']->entreprise?->nom_entreprise ?? '',
+                        'entreprise' => $r['offre']->nomRecruteur(),
                         'lieu' => self::lieu($r['offre']),
                         'type' => self::TYPES[$r['offre']->type ?? 'stage'] ?? 'Offre',
                         'lien' => "{$front}/offres/{$r['offre']->id}",
