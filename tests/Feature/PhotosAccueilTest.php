@@ -93,6 +93,22 @@ class PhotosAccueilTest extends TestCase
         Storage::disk('local')->assertExists('branding/photos/entreprises.png');
     }
 
+    public function test_photos_des_pages_de_connexion(): void
+    {
+        $admin = $this->admin();
+        foreach (['connexion', 'connexion_pro'] as $emplacement) {
+            $this->actingAs($admin, 'api')
+                ->post("/api/parametres/photos/$emplacement", ['photo' => $this->photo()], ['Accept' => 'application/json'])
+                ->assertOk()
+                ->assertJsonPath("parametres.photo_$emplacement", fn ($url) => str_starts_with($url, "/parametres/photos/$emplacement?v="));
+            $this->get("/api/parametres/photos/$emplacement")->assertOk();
+        }
+        // Ces clés ne se modifient pas par le formulaire des paramètres
+        $this->actingAs($admin, 'api')
+            ->putJson('/api/parametres', ['photo_connexion' => 'https://exemple.test/photo.png'])
+            ->assertStatus(422);
+    }
+
     public function test_emplacement_inconnu_refuse(): void
     {
         $this->actingAs($this->admin(), 'api')
