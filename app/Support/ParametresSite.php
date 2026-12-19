@@ -21,10 +21,10 @@ class ParametresSite
 
     public const DEFAUTS = [
         // ----- Identité -----
-        'nom_plateforme'     => ['DevStage', 'required|string|max:60'],
+        'nom_plateforme'     => ['Nimba Jobs', 'required|string|max:60'],
         'slogan'             => ['Stages et premiers emplois en Guinée', 'required|string|max:120'],
         'description_courte' => ['La plateforme guinéenne qui rapproche étudiants, jeunes diplômés et entreprises autour des stages et des premiers emplois.', 'required|string|max:300'],
-        'titre_onglet'       => ['DevStage — Stages et emplois en Guinée', 'required|string|max:80'],
+        'titre_onglet'       => ['Nimba Jobs — Stages et emplois en Guinée', 'required|string|max:80'],
         'logo_url'           => [null, 'prohibited'], // géré par l'envoi de logo uniquement
 
         // ----- Photos de l'accueil (null = photo d'origine fournie par le site) -----
@@ -36,7 +36,7 @@ class ParametresSite
 
         // ----- Contact et réseaux (vide = non affiché) -----
         'telephone'          => ['+224 627 08 26 01', 'nullable|string|max:30|regex:/^\+?[0-9 ()-]{6,30}$/'],
-        'email_contact'      => ['DevStage@gmail.com', 'nullable|email|max:120'],
+        'email_contact'      => [null, 'nullable|email|max:120'],
         'adresse'            => ['Conakry, Guinée', 'nullable|string|max:150'],
         'facebook'           => [null, 'nullable|url:https|max:255'],
         'linkedin'           => [null, 'nullable|url:https|max:255'],
@@ -46,7 +46,7 @@ class ParametresSite
         // ----- Page d'accueil -----
         'accueil_titre_1'      => ['Trouvez votre stage.', 'required|string|max:80'],
         'accueil_titre_2'      => ['Recrutez vos futurs talents.', 'nullable|string|max:80'],
-        'accueil_sous_titre'   => ['DevStage met en relation les étudiants, les jeunes diplômés et les entreprises. Postulez avec votre CV en quelques clics, ou publiez vos offres gratuitement.', 'required|string|max:400'],
+        'accueil_sous_titre'   => ['Nimba Jobs met en relation les étudiants, les jeunes diplômés et les entreprises. Postulez avec votre CV en quelques clics, ou publiez vos offres gratuitement.', 'required|string|max:400'],
         'etudiants_titre'      => ['Étudiants & jeunes diplômés', 'required|string|max:80'],
         'etudiants_points'     => [[
             'Toutes les offres de stage au même endroit, filtrables par ville',
