@@ -446,12 +446,24 @@ check('Type d\'offre inconnu refusé', await call('POST', '/offre', { token: tEn
 } }), 422);
 const offreAlt = check('Créer une offre d\'alternance', await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
   titre: `Alternance comptable ${t}`, description: 'Alternance de test', duree: '12 mois', location: 'Conakry',
-  date_debut: today, date_fin: fin, type: 'alternance', domaine: 'Finance', niveau_requis: 'Bac+2',
+  date_debut: today, date_fin: fin, type: 'alternance', domaine: 'Finance', niveau_requis: 'Bac+2', experience: 'debutant',
 } }), 201);
 const altId = offreAlt.body.offre?.id;
 if (offreAlt.body.offre?.type === 'alternance' && offreAlt.body.offre?.domaine === 'Finance') { ok++; console.log('✅ Type, domaine enregistrés'); }
 else { ko++; console.log('❌ Offre :', JSON.stringify(offreAlt.body.offre).slice(0, 200)); }
 const pub = check('Page publique de l\'offre (sans compte)', await call('GET', `/public/offres/${altId}`), 200);
+// Expérience demandée (débutant, 2 à 5 ans, confirmé, cadre ; vide = non précisé)
+if (offreAlt.body.offre?.experience === 'debutant' && pub.body.experience === 'debutant') { ok++; console.log('✅ Expérience demandée enregistrée et publique'); }
+else { ko++; console.log('❌ Expérience :', offreAlt.body.offre?.experience, pub.body.experience); }
+check('Expérience inconnue refusée', await call('POST', '/offre', { token: tEnt, body: { ...LIEU,
+  titre: `Expérience inconnue ${t}`, description: 'X', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin, experience: 'expert',
+} }), 422);
+const corpsAlt = { ...LIEU, titre: `Alternance comptable ${t}`, description: 'Alternance de test', duree: '12 mois', location: 'Conakry',
+  date_debut: today, date_fin: fin, type: 'alternance', domaine: 'Finance', niveau_requis: 'Bac+2' };
+const majExp = check('Modifier l\'expérience (2 à 5 ans)', await call('PUT', `/offre/${altId}`, { token: tEnt, body: { ...corpsAlt, experience: 'intermediaire' } }), 200);
+const sansExp = check('Expérience « non précisé »', await call('PUT', `/offre/${altId}`, { token: tEnt, body: { ...corpsAlt, experience: null } }), 200);
+if (majExp.body.offre?.experience === 'intermediaire' && sansExp.body.offre?.experience === null) { ok++; console.log('✅ Expérience modifiée puis retirée'); }
+else { ko++; console.log('❌ Expérience modifiée :', majExp.body.offre?.experience, sansExp.body.offre?.experience); }
 check('Page publique d\'une offre inexistante -> 404', await call('GET', '/public/offres/99999999'), 404);
 check('Page publique de l\'entreprise', await call('GET', `/public/entreprises/${pub.body.entreprise_id ?? pub.body.entreprise?.id}`), 200);
 
