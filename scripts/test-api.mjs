@@ -542,6 +542,13 @@ const bourseOrg = check('Admin : bourse d\'un organisme avec lien', await call('
 } }), 201);
 check('Admin : supprimer la bourse d\'organisme', await call('DELETE', `/offre/${bourseOrg.body.offre?.id}`, { token: tAdm }), 200);
 
+console.log('--- Pays du monde pour les bourses');
+const bourseCanada = check('Bourse : étudier au Canada', await call('POST', '/offre', { token: tEnt, body: { ...corpsBourse, pays: 'Canada', location: 'Montréal' } }), 201);
+check('Bourse : pays inventé refusé', await call('POST', '/offre', { token: tEnt, body: { ...corpsBourse, pays: 'Pays imaginaire' } }), 422);
+check('Emploi : hors d\'Afrique refusé', await call('POST', '/offre', { token: tEnt, body: { ...corpsBourse, ...LIEU, pays: 'Canada', location: 'Toronto', type: 'emploi' } }), 422);
+check('Bourse au Canada devenue emploi : refusée', await call('PUT', `/offre/${bourseCanada.body.offre?.id}`, { token: tEnt, body: { ...corpsBourse, ...LIEU, pays: 'Canada', location: 'Toronto', type: 'emploi' } }), 422);
+check('Supprimer la bourse au Canada', await call('DELETE', `/offre/${bourseCanada.body.offre?.id}`, { token: tEnt }), 200);
+
 check('Page publique d\'une offre inexistante -> 404', await call('GET', '/public/offres/99999999'), 404);
 check('Page publique de l\'entreprise', await call('GET', `/public/entreprises/${pub.body.entreprise_id ?? pub.body.entreprise?.id}`), 200);
 

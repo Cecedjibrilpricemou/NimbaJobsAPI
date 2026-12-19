@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Offre;
+use App\Support\Pays;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -48,6 +49,24 @@ class OffresBoursesTest extends TestCase
         $this->assertTrue(validator(['pays' => 'Maroc', 'couverture' => 'scolarite'], $regles)->fails());
         // Une offre d'emploi garde ses règles (mode de travail obligatoire)
         $this->assertTrue(validator(['pays' => 'Maroc', 'location' => 'Rabat'], Offre::reglesLieu('emploi'))->fails());
+    }
+
+    public function test_une_bourse_peut_etre_partout_dans_le_monde(): void
+    {
+        $bourse = Offre::reglesLieu('bourse');
+        foreach (['Canada', 'France', 'Chine', 'Turquie', 'Australie', 'Maroc'] as $pays) {
+            $this->assertFalse(validator(['pays' => $pays], $bourse)->fails(), $pays);
+        }
+        $this->assertTrue(validator(['pays' => 'Pays imaginaire'], $bourse)->fails());
+
+        // Les autres offres restent en Afrique
+        $emploi = ['mode_travail' => 'sur_site', 'location' => 'Toronto'];
+        $this->assertTrue(validator(['pays' => 'Canada', ...$emploi], Offre::reglesLieu('emploi'))->fails());
+        $this->assertFalse(validator(['pays' => 'Sénégal', ...$emploi], Offre::reglesLieu('emploi'))->fails());
+
+        // 193 États membres de l'ONU, Palestine et Vatican, sans doublon, plus « Autre pays »
+        $this->assertCount(196, Pays::monde());
+        $this->assertCount(196, array_unique(Pays::monde()));
     }
 
     public function test_la_couverture_est_publique(): void
