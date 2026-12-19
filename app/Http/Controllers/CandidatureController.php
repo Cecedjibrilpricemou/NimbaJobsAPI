@@ -138,6 +138,11 @@ class CandidatureController extends Controller
             return response()->json(['message' => 'Cette offre est expirée, les candidatures sont closes.'], 422);
         }
 
+        // Lot 2 : offre à lien externe (ou d'un organisme sans compte) -> on postule sur son site
+        if ($offre->lien_candidature || !$offre->entreprise_id) {
+            return response()->json(['message' => "Pour cette offre, la candidature se fait sur le site de l'organisme."], 422);
+        }
+
         if (Candidature::where('user_id', $user->id)->where('offre_id', $offre->id)->exists()) {
             return response()->json(['message' => 'Vous avez déjà postulé à cette offre.'], 409);
         }
