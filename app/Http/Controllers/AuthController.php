@@ -380,16 +380,16 @@ class AuthController extends Controller
             'cgu.accepted'           => Conditions::MESSAGE,
             'pays.required'          => 'Indiquez le pays du siège de l\'entreprise.',
             'pays.in'                => 'Choisissez un pays dans la liste.',
-            'rccm.unique'            => 'Ce numéro RCCM est déjà utilisé par une entreprise inscrite.',
-            'nif.unique'             => 'Ce NIF est déjà utilisé par une entreprise inscrite.',
+            'rccm.unique'            => 'Ce numéro de registre du commerce est déjà utilisé par une entreprise inscrite.',
+            'nif.unique'             => 'Ce numéro fiscal est déjà utilisé par une entreprise inscrite.',
             'numero_agrement.unique' => 'Ce numéro d\'agrément est déjà utilisé.',
             'contact.unique'         => 'Ce numéro de téléphone est déjà utilisé.',
             'email.unique'           => 'Cet email est déjà enregistré.',
-            'rccm.required'          => 'Le numéro RCCM est obligatoire pour cette forme juridique.',
-            'nif.required'           => 'Le NIF est obligatoire pour cette forme juridique.',
+            'rccm.required'          => 'Le numéro du registre du commerce (RCCM ou équivalent) est obligatoire pour cette forme juridique.',
+            'nif.required'           => "Le numéro d'identification fiscale (NIF ou équivalent) est obligatoire pour cette forme juridique.",
             'numero_agrement.required' => 'Le numéro d\'agrément est obligatoire pour une ONG ou une association.',
-            'rccm.regex'             => 'Numéro RCCM invalide (lettres, chiffres, points, tirets ou barres obliques).',
-            'nif.regex'              => 'NIF invalide (lettres, chiffres, points, tirets ou barres obliques).',
+            'rccm.regex'             => 'Numéro du registre du commerce invalide (lettres, chiffres, points, tirets ou barres obliques).',
+            'nif.regex'              => 'Numéro fiscal invalide (lettres, chiffres, points, tirets ou barres obliques).',
         ]);
 
         try {
