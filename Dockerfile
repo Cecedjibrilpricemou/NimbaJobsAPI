@@ -1,10 +1,12 @@
 # ---------------------------------------------------------------------------
 # API Laravel — image de production (Dokploy / tout hébergeur Docker)
 # Base : serversideup/php (PHP 8.3 + PHP-FPM + Nginx, non-root, port 8080).
+# Version figée : PHP 8.3.38 (correctifs de sécurité du 17/12/2026), image v5.2.9.
+# Pour un futur correctif PHP, changer les deux numéros ci-dessous ensemble.
 # Au démarrage (AUTORUN_ENABLED=true) : migrations et mise en cache Laravel.
 # Le même image sert aussi aux tâches planifiées (commande schedule:work).
 # ---------------------------------------------------------------------------
-FROM serversideup/php:8.3-fpm-nginx
+FROM serversideup/php:8.3.38-fpm-nginx-v5.2.9
 
 ENV PHP_OPCACHE_ENABLE=1 \
     NGINX_WEBROOT=/var/www/html/public \
