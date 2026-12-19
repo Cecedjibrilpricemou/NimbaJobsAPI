@@ -135,6 +135,7 @@ public function index()
         'type' => 'sometimes|in:stage,emploi,alternance,freelance',
         'domaine' => 'nullable|string|max:100',
         'niveau_requis' => 'nullable|string|max:60',
+        'experience' => ['nullable', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
         'date_debut' => 'required|date',
         'date_fin' => 'required|date|after_or_equal:date_debut'
 
@@ -165,6 +166,7 @@ public function index()
         'type' => $validatedData['type'] ?? 'stage',
         'domaine' => $validatedData['domaine'] ?? null,
         'niveau_requis' => $validatedData['niveau_requis'] ?? null,
+        'experience' => $validatedData['experience'] ?? null,
     ]);
 
     $offre->dateverify(); // Met à jour le statut automatiquement
@@ -266,6 +268,7 @@ public function index()
         'type' => 'sometimes|in:stage,emploi,alternance,freelance',
         'domaine' => 'nullable|string|max:100',
         'niveau_requis' => 'nullable|string|max:60',
+        'experience' => ['nullable', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
                 'date_debut' => 'required|date',
                 'date_fin' => 'required|date|after_or_equal:date_debut',
             ]);
