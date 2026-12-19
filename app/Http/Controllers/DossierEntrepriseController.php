@@ -59,8 +59,8 @@ class DossierEntrepriseController extends Controller
             'resp_telephone'   => ['sometimes', 'required', 'string', 'max:20', 'regex:/^\+?[0-9 ]{8,20}$/'],
             'resp_representant_legal' => 'sometimes|required|boolean',
         ], [
-            'rccm.unique' => 'Ce numéro RCCM est déjà utilisé par une entreprise inscrite.',
-            'nif.unique'  => 'Ce NIF est déjà utilisé par une entreprise inscrite.',
+            'rccm.unique' => 'Ce numéro de registre du commerce est déjà utilisé par une entreprise inscrite.',
+            'nif.unique'  => 'Ce numéro fiscal est déjà utilisé par une entreprise inscrite.',
         ]);
 
         $e->update($donnees);

@@ -5,7 +5,8 @@ namespace App\Support;
 use App\Models\Entreprise;
 
 /**
- * Règles du KYC des entreprises (Guinée : RCCM et NIF délivrés par l'APIP).
+ * Règles du KYC des entreprises, valables dans tous les pays d'Afrique :
+ * registre du commerce (RCCM ou équivalent) et identifiant fiscal (NIF, IFU, NINEA, TIN…).
  */
 class Kyc
 {
@@ -15,8 +16,8 @@ class Kyc
     ];
 
     public const TYPES_DOCUMENTS = [
-        'rccm'     => 'Extrait RCCM / attestation d\'immatriculation',
-        'nif'      => 'Attestation NIF',
+        'rccm'     => 'Registre du commerce (RCCM ou équivalent) / attestation d\'immatriculation',
+        'nif'      => 'Attestation d\'identifiant fiscal (NIF, IFU, NINEA ou équivalent)',
         'agrement' => 'Récépissé ou agrément (ONG / association)',
         'identite' => 'Pièce d\'identité du responsable (CNI ou passeport)',
         'mandat'   => 'Mandat ou attestation d\'emploi du responsable',

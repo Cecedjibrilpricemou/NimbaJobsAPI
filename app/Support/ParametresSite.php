@@ -22,9 +22,9 @@ class ParametresSite
     public const DEFAUTS = [
         // ----- Identité -----
         'nom_plateforme'     => ['Nimba Jobs', 'required|string|max:60'],
-        'slogan'             => ['Stages et premiers emplois en Guinée', 'required|string|max:120'],
-        'description_courte' => ['La plateforme guinéenne qui rapproche étudiants, jeunes diplômés et entreprises autour des stages et des premiers emplois.', 'required|string|max:300'],
-        'titre_onglet'       => ['Nimba Jobs — Stages et emplois en Guinée', 'required|string|max:80'],
+        'slogan'             => ['Stages et emplois partout en Afrique', 'required|string|max:120'],
+        'description_courte' => ["La plateforme panafricaine de l'emploi : stages, premiers emplois et nouveaux postes pour les étudiants, les jeunes diplômés et les professionnels.", 'required|string|max:300'],
+        'titre_onglet'       => ['Nimba Jobs — Stages et emplois en Afrique', 'required|string|max:80'],
         'logo_url'           => [null, 'prohibited'], // géré par l'envoi de logo uniquement
 
         // ----- Photos du site (null = photo d'origine fournie par le site) -----
@@ -46,14 +46,14 @@ class ParametresSite
         'whatsapp'           => [null, 'nullable|string|max:30|regex:/^\+?[0-9 ]{6,30}$/'],
 
         // ----- Page d'accueil -----
-        'accueil_titre_1'      => ['Trouvez votre stage.', 'required|string|max:80'],
+        'accueil_titre_1'      => ['Trouvez votre stage ou votre emploi.', 'required|string|max:80'],
         'accueil_titre_2'      => ['Recrutez vos futurs talents.', 'nullable|string|max:80'],
-        'accueil_sous_titre'   => ['Nimba Jobs met en relation les étudiants, les jeunes diplômés et les entreprises. Postulez avec votre CV en quelques clics, ou publiez vos offres gratuitement.', 'required|string|max:400'],
-        'etudiants_titre'      => ['Étudiants & jeunes diplômés', 'required|string|max:80'],
+        'accueil_sous_titre'   => ["Nimba Jobs met en relation les candidats de toute l'Afrique (étudiants, jeunes diplômés et professionnels) avec les entreprises qui recrutent. Postulez avec votre CV en quelques clics, ou publiez vos offres gratuitement.", 'required|string|max:400'],
+        'etudiants_titre'      => ['Candidats : stage, premier emploi ou nouveau poste', 'required|string|max:80'],
         'etudiants_points'     => [[
-            'Toutes les offres de stage au même endroit, filtrables par ville',
+            'Stages et emplois au même endroit, filtrables par pays et par ville',
             'Candidature en ligne avec lettre et CV en PDF',
-            'Suivi du statut : en attente, acceptée, refusée',
+            'Suivi de chaque candidature : envoyée, consultée, entretien, décision',
         ], 'required|array|min:1|max:6'],
         'entreprises_titre'    => ['Entreprises & recruteurs', 'required|string|max:80'],
         'entreprises_points'   => [[
@@ -66,10 +66,10 @@ class ParametresSite
 
         // ----- FAQ -----
         'faq' => [[
-            ['q' => "L'inscription est-elle payante ?", 'r' => 'Non. La création de compte, la consultation des offres et les candidatures sont gratuites pour les étudiants comme pour les entreprises.'],
-            ['q' => 'Comment trouver un stage adapté à mon profil ?', 'r' => 'Dans la section « Offres de stage », recherchez par mot-clé (ex. Laravel, comptabilité) et filtrez par ville. Les offres ouvertes apparaissent en premier.'],
+            ['q' => "L'inscription est-elle payante ?", 'r' => 'Non. La création de compte, la consultation des offres et les candidatures sont gratuites pour les candidats comme pour les entreprises.'],
+            ['q' => 'Comment trouver une offre adaptée à mon profil ?', 'r' => 'Dans la section « Offres », recherchez par mot-clé (ex. Laravel, comptabilité) et filtrez par type, pays ou ville. Les offres ouvertes apparaissent en premier.'],
             ['q' => "Pourquoi mon compte entreprise n'est-il pas encore actif ?", 'r' => "Chaque entreprise est vérifiée par l'administrateur avant de pouvoir publier. Vous recevez l'accès dès la validation de votre inscription."],
-            ['q' => 'Comment suivre mes candidatures ?', 'r' => "Depuis votre espace étudiant : chaque candidature affiche son statut (en attente, acceptée, refusée). Vous pouvez la retirer tant qu'elle est en attente."],
+            ['q' => 'Comment suivre mes candidatures ?', 'r' => "Depuis votre espace candidat : chaque candidature affiche son statut (en attente, acceptée, refusée). Vous pouvez la retirer tant qu'elle est en attente."],
             ['q' => 'Mes données sont-elles protégées ?', 'r' => "Votre CV n'est accessible qu'à vous, à l'entreprise de l'offre concernée et à l'administrateur. Il n'est jamais publié en ligne."],
         ], 'present|array|max:15'],
     ];
