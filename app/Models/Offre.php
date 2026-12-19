@@ -70,14 +70,15 @@ class Offre extends Model
 
     /**
      * Règles communes à la création et à la modification d'une offre.
-     * Bourse : pays d'études obligatoire, ville facultative, ni mode de
-     * travail ni rémunération, mais ce que couvre la bourse.
+     * Bourse : pays d'études obligatoire (partout dans le monde, Support\Pays),
+     * ville facultative, ni mode de travail ni rémunération, mais ce que couvre
+     * la bourse. Les autres offres restent en Afrique (ProfilCandidat::PAYS).
      */
     public static function reglesLieu(?string $type = null): array
     {
         if ($type === 'bourse') {
             return [
-                'pays' => ['required', \Illuminate\Validation\Rule::in(\App\Support\ProfilCandidat::PAYS)],
+                'pays' => ['required', \Illuminate\Validation\Rule::in(\App\Support\Pays::monde())],
                 'location' => 'nullable|string|max:255',
                 // Les doublons éventuels sont retirés par preparerSelonType()
                 'couverture' => ['nullable', 'array', 'max:10'],
