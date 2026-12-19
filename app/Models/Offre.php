@@ -17,6 +17,12 @@ class Offre extends Model
     /** Types d'offres (priorité 2 : pas seulement des stages) */
     public const TYPES = ['stage', 'emploi', 'alternance', 'freelance'];
 
+    /**
+     * Expérience demandée (vide = non précisé) :
+     * debutant = 0 à 2 ans, intermediaire = 2 à 5 ans, confirme = 5 à 10 ans, cadre = plus de 10 ans.
+     */
+    public const EXPERIENCES = ['debutant', 'intermediaire', 'confirme', 'cadre'];
+
     /** Mode de travail */
     public const MODES = ['sur_site', 'hybride', 'teletravail'];
 
@@ -45,6 +51,7 @@ class Offre extends Model
         'type',
         'domaine',
         'niveau_requis',
+        'experience',
         'description',
         'location',
         'pays',
