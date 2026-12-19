@@ -425,6 +425,15 @@ check('Admin -> logo SVG refusé (sécurité)', await callForm('/parametres/logo
 const logo = await fetch(API + '/parametres/logo');
 check('Lecture publique du logo', { status: logo.status, body: logo.headers.get('content-type') }, 200);
 check('Admin -> supprimer le logo', await call('DELETE', '/parametres/logo', { token: tAdm }), 200);
+// Photos de l'accueil (haut de page et bloc entreprises)
+check('Photo de l\'accueil absente par défaut', { status: (await fetch(API + '/parametres/photos/accueil_1')).status }, 404);
+check('Étudiant -> envoyer une photo refusé', await callForm('/parametres/photos/accueil_1', tEtu, { photo: { blob: new Blob([png], { type: 'image/png' }), nom: 'photo.png' } }), 403);
+check('Admin -> envoyer une photo de l\'accueil', await callForm('/parametres/photos/accueil_1', tAdm, { photo: { blob: new Blob([png], { type: 'image/png' }), nom: 'photo.png' } }), 200);
+check('Admin -> photo SVG refusée (sécurité)', await callForm('/parametres/photos/entreprises', tAdm, { photo: { blob: new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], { type: 'image/svg+xml' }), nom: 'photo.svg' } }), 422);
+check('Admin -> emplacement de photo inconnu', await callForm('/parametres/photos/pirate', tAdm, { photo: { blob: new Blob([png], { type: 'image/png' }), nom: 'photo.png' } }), 404);
+const photo = await fetch(API + '/parametres/photos/accueil_1');
+check('Lecture publique de la photo', { status: photo.status, body: photo.headers.get('content-type') }, 200);
+check('Admin -> rétablir la photo d\'origine', await call('DELETE', '/parametres/photos/accueil_1', { token: tAdm }), 200);
 check('Restauration des paramètres d\'origine', await call('PUT', '/parametres', { token: tAdm, body: origine }), 200);
 
 console.log('--- Priorité 2 : types d\'offre, pages publiques, suivi, CV de profil');

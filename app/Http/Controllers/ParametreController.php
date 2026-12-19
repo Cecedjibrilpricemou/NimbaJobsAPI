@@ -15,12 +15,21 @@ use Illuminate\Support\Facades\Validator;
  *  POST   /parametres/logo   admin  : envoi du logo (PNG, JPG, WebP — 1 Mo max)
  *  DELETE /parametres/logo   admin  : retour à l'icône par défaut
  *  GET    /parametres/logo   public : lecture du logo
+ *
+ *  POST   /parametres/photos/{emplacement}   admin  : envoi d'une photo de l'accueil (JPG, PNG, WebP — 2 Mo max)
+ *  DELETE /parametres/photos/{emplacement}   admin  : retour à la photo d'origine du site
+ *  GET    /parametres/photos/{emplacement}   public : lecture de la photo
+ *  emplacement : accueil_1, accueil_2, accueil_3 (haut de page) ou entreprises (bloc entreprises)
  */
 class ParametreController extends Controller
 {
     /** Disque privé : le logo est servi par l'API (pas besoin de "storage:link"). */
     private const DISQUE = 'local';
     private const DOSSIER_LOGO = 'branding';
+    private const DOSSIER_PHOTOS = 'branding/photos';
+
+    /** Emplacements des photos de l'accueil (clé de paramètre : "photo_" + emplacement). */
+    public const EMPLACEMENTS_PHOTOS = ['accueil_1', 'accueil_2', 'accueil_3', 'entreprises'];
 
     public function index()
     {
@@ -35,6 +44,7 @@ class ParametreController extends Controller
 
         $validator = Validator::make($donnees, ParametresSite::regles(), [
             'logo_url.prohibited' => 'Le logo se modifie avec le bouton d’envoi de fichier.',
+            'photo_*.prohibited'  => 'Les photos se modifient avec le bouton d’envoi de fichier.',
             '*.url'               => 'Le lien doit commencer par https://',
             'telephone.regex'     => 'Numéro invalide (chiffres, espaces, + et tirets).',
             'whatsapp.regex'      => 'Numéro WhatsApp invalide.',
@@ -105,5 +115,62 @@ class ParametreController extends Controller
     private function supprimerFichiersLogo(): void
     {
         Storage::disk(self::DISQUE)->delete(Storage::disk(self::DISQUE)->files(self::DOSSIER_LOGO));
+    }
+
+    public function envoyerPhoto(Request $request, string $emplacement)
+    {
+        // SVG exclu (peut contenir du JavaScript) ; 2 Mo suffisent pour une photo web
+        $request->validate([
+            'photo' => 'required|file|mimes:png,jpg,jpeg,webp|max:2048',
+        ], [
+            'photo.required' => 'Choisissez une photo.',
+            'photo.mimes'    => 'La photo doit être une image JPG, PNG ou WebP.',
+            'photo.max'      => 'La photo ne doit pas dépasser 2 Mo.',
+        ]);
+
+        $this->supprimerFichiersPhoto($emplacement);
+        $fichier = $request->file('photo');
+        $fichier->storeAs(self::DOSSIER_PHOTOS, $emplacement . '.' . $fichier->extension(), self::DISQUE);
+
+        // "?v=" change à chaque envoi : le navigateur ne garde pas l'ancienne photo en cache
+        ParametresSite::enregistrer(['photo_' . $emplacement => '/parametres/photos/' . $emplacement . '?v=' . time()]);
+
+        return response()->json(['message' => 'Photo enregistrée.', 'parametres' => ParametresSite::tous()]);
+    }
+
+    public function supprimerPhoto(string $emplacement)
+    {
+        $this->supprimerFichiersPhoto($emplacement);
+        ParametresSite::enregistrer(['photo_' . $emplacement => null]);
+
+        return response()->json(['message' => 'Photo d’origine rétablie.', 'parametres' => ParametresSite::tous()]);
+    }
+
+    public function photo(string $emplacement)
+    {
+        $chemin = $this->fichiersPhoto($emplacement)[0] ?? null;
+
+        if (!$chemin) {
+            return response()->json(['message' => 'Aucune photo.'], 404);
+        }
+
+        return Storage::disk(self::DISQUE)->response($chemin, null, [
+            'Cache-Control'          => 'public, max-age=31536000, immutable', // l'URL change à chaque envoi
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /** Fichiers d'un emplacement (une seule photo, mais l'extension peut changer d'un envoi à l'autre). */
+    private function fichiersPhoto(string $emplacement): array
+    {
+        return array_values(array_filter(
+            Storage::disk(self::DISQUE)->files(self::DOSSIER_PHOTOS),
+            fn (string $f) => str_starts_with(basename($f), $emplacement . '.')
+        ));
+    }
+
+    private function supprimerFichiersPhoto(string $emplacement): void
+    {
+        Storage::disk(self::DISQUE)->delete($this->fichiersPhoto($emplacement));
     }
 }
