@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\DocumentEntreprise;
 use App\Models\Entreprise;
+use App\Services\LienDossier;
 use App\Services\NotificationEntreprise;
 use App\Support\Kyc;
 use Illuminate\Http\Request;
@@ -12,9 +13,11 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 /**
- * "Mon dossier" (espace pro) : l'entreprise complète ses informations,
- * dépose ses pièces justificatives et soumet son dossier à l'admin.
- * Accessible avant la validation (middleware "entreprise:dossier").
+ * Dossier d'une entreprise : informations, pièces justificatives, envoi à l'admin.
+ *  - espace pro (entreprise connectée, middleware "entreprise:dossier") ;
+ *  - lien personnel reçu par email quand l'admin demande des compléments
+ *    (middleware "dossier.jeton") : l'entreprise ne peut pas se connecter
+ *    avant sa validation.
  */
 class DossierEntrepriseController extends Controller
 {
@@ -22,7 +25,7 @@ class DossierEntrepriseController extends Controller
 
     private function entreprise(): Entreprise
     {
-        return Auth::user()->entreprise()->firstOrFail();
+        return request()->attributes->get('entreprise_dossier') ?? Auth::user()->entreprise()->firstOrFail();
     }
 
     /** Dossier complet : informations, pièces, pièces attendues, décision, historique. */
@@ -137,9 +140,7 @@ class DossierEntrepriseController extends Controller
             return response()->json(['message' => 'Votre dossier a déjà été soumis.'], 409);
         }
 
-        $champs = Kyc::champsManquants($e);
-        $presentes = $e->documents()->pluck('type')->all();
-        $pieces = array_values(array_diff(Kyc::piecesObligatoires($e), $presentes));
+        [$champs, $pieces] = self::manques($e);
         if ($champs || $pieces) {
             return response()->json([
                 'message' => 'Dossier incomplet : complétez les informations et déposez les pièces obligatoires.',
@@ -148,12 +149,26 @@ class DossierEntrepriseController extends Controller
             ], 422);
         }
 
-        $resoumission = $e->statut !== 'brouillon';
-        $e->update(['statut' => 'en_cours', 'soumis_le' => now()]);
-        $e->tracer($resoumission ? 'dossier_resoumis' : 'dossier_soumis');
-        NotificationEntreprise::envoyer($e, 'en_cours');
+        self::transmettre($e, $e->statut !== 'brouillon');
 
-        return response()->json(['message' => 'Dossier envoyé : notre équipe va l\'examiner.', 'dossier' => self::presenter($e->fresh())]);
+        return response()->json(['message' => 'Dossier envoyé : notre équipe va l\'examiner sous 48 h. Vous recevrez un email dès la validation.', 'dossier' => self::presenter($e->fresh())]);
+    }
+
+    /** Champs et pièces obligatoires manquants : [champs, types de pièces]. */
+    public static function manques(Entreprise $e): array
+    {
+        $presentes = $e->documents()->pluck('type')->all();
+        return [Kyc::champsManquants($e), array_values(array_diff(Kyc::piecesObligatoires($e), $presentes))];
+    }
+
+    /** Dossier complet envoyé à l'admin : statut « en cours », emails à l'entreprise et aux admins. */
+    public static function transmettre(Entreprise $e, bool $complete): void
+    {
+        $e->update(['statut' => 'en_cours', 'soumis_le' => now()]);
+        LienDossier::supprimer($e); // le lien de complément ne sert plus
+        $e->tracer($complete ? 'dossier_resoumis' : 'dossier_soumis');
+        NotificationEntreprise::envoyer($e, 'en_cours');
+        NotificationEntreprise::prevenirAdmins($e, $complete);
     }
 
     // ------------------------------------------------------------------

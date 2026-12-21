@@ -43,6 +43,16 @@ Route::middleware('throttle:inscription')->group(function () {
     Route::post('register/entreprise', [AuthController::class, 'registerEntreprise'])->name('auth.register.entreprise');
 });
 
+// Lien personnel « compléter mon dossier » (entreprise pas encore validée, donc sans connexion)
+Route::middleware(['throttle:dossier-lien', 'dossier.jeton'])->prefix('public/dossier/{jeton}')->where(['jeton' => '[A-Za-z0-9]{40,64}'])->group(function () {
+    Route::get('/', [DossierEntrepriseController::class, 'show'])->name('public.dossier.show');
+    Route::put('/', [DossierEntrepriseController::class, 'update'])->name('public.dossier.update');
+    Route::post('soumettre', [DossierEntrepriseController::class, 'soumettre'])->name('public.dossier.soumettre');
+    Route::get('documents/{type}', [DossierEntrepriseController::class, 'telecharger'])->whereAlpha('type')->name('public.dossier.document');
+    Route::post('documents/{type}', [DossierEntrepriseController::class, 'deposer'])->whereAlpha('type')->name('public.dossier.deposer');
+    Route::delete('documents/{type}', [DossierEntrepriseController::class, 'supprimer'])->whereAlpha('type')->name('public.dossier.supprimer');
+});
+
 // Connexion : 5 essais / minute par email+IP (limiteur "login", voir AppServiceProvider)
 Route::post('login', [AuthController::class, 'login'])
     ->middleware('throttle:login')
@@ -145,6 +155,7 @@ Route::middleware('auth:api')->group(function () {
 
     // Téléchargement du CV (PDF) : étudiant auteur, entreprise de l'offre, admin
     Route::get('candidature/{id}/cv', [CandidatureController::class, 'telechargerCv'])->whereNumber('id')->name('candidatures.cv');
+    Route::get('candidature/{id}/lettre', [CandidatureController::class, 'telechargerLettre'])->whereNumber('id')->name('candidatures.lettre');
 
     // Lot Confiance : signaler une offre (une fois par personne)
     Route::post('offres/{id}/signaler', [\App\Http\Controllers\SignalementController::class, 'signaler'])

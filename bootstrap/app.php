@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\AdminEntrepriseMiddleware;
 use App\Http\Middleware\AdminMiddleware;
+use App\Http\Middleware\DossierParJeton;
 use App\Http\Middleware\EntrepriseMiddleware;
 use App\Http\Middleware\EtudiantMiddleware;
 use Illuminate\Foundation\Application;
@@ -26,7 +27,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'entreprise'=>EntrepriseMiddleware::class,
             'etudiant'=>EtudiantMiddleware::class,
             'admin'=>AdminMiddleware::class,
-            'adminentreprise'=>AdminEntrepriseMiddleware::class
+            'adminentreprise'=>AdminEntrepriseMiddleware::class,
+            'dossier.jeton'=>DossierParJeton::class
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

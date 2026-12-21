@@ -13,7 +13,12 @@ class Kyc
     public const FORMES = [
         'sarl' => 'SARL', 'sa' => 'SA', 'sas' => 'SAS', 'suarl' => 'SUARL',
         'ei' => 'Entreprise individuelle', 'ong' => 'ONG / association', 'public' => 'Établissement public',
+        // Petits métiers et commerces sans RCCM ni NIF (couture, menuiserie, boutique…)
+        'informel' => 'Activité informelle (atelier, boutique, artisan)',
     ];
+
+    /** Formes juridiques sans registre du commerce ni identifiant fiscal obligatoires */
+    public const SANS_RCCM_NIF = ['ong', 'public', 'informel'];
 
     public const TYPES_DOCUMENTS = [
         'rccm'     => 'Registre du commerce (RCCM ou équivalent) / attestation d\'immatriculation',
@@ -22,6 +27,7 @@ class Kyc
         'identite' => 'Pièce d\'identité du responsable (CNI ou passeport)',
         'mandat'   => 'Mandat ou attestation d\'emploi du responsable',
         'statuts'  => 'Statuts de l\'entreprise',
+        'atelier'  => 'Photo de l\'atelier, de la boutique ou du lieu d\'activité',
     ];
 
     /** Statuts où l'entreprise peut modifier son dossier */
@@ -33,6 +39,7 @@ class Kyc
         $pieces = match ($e->forme_juridique) {
             'ong'    => ['agrement', 'identite'],
             'public' => ['identite', 'mandat'],
+            'informel' => ['identite', 'atelier'],
             default  => ['rccm', 'nif', 'identite'],
         };
         // Le déclarant n'est pas le représentant légal : il doit justifier son mandat
@@ -49,7 +56,7 @@ class Kyc
                    'resp_prenom', 'resp_nom', 'resp_fonction', 'resp_email', 'resp_telephone'];
         if ($e->forme_juridique === 'ong') {
             $requis[] = 'numero_agrement';
-        } elseif ($e->forme_juridique !== 'public') {
+        } elseif (!in_array($e->forme_juridique, self::SANS_RCCM_NIF, true)) {
             array_push($requis, 'rccm', 'nif');
         }
         return array_values(array_filter($requis, fn ($champ) => blank($e->{$champ})));

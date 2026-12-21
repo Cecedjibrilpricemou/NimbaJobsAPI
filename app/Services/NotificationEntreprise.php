@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
+use App\Mail\EntrepriseAVerifier;
 use App\Mail\StatutCompteEntreprise;
 use App\Models\Entreprise;
+use App\Models\User;
+use App\Support\Kyc;
 use App\Support\ParametresSite;
 use Illuminate\Support\Facades\Mail;
 
@@ -20,8 +23,12 @@ class NotificationEntreprise
         return config('app.front_url') . '/pro/connexion?email=' . urlencode($email);
     }
 
-    /** @return bool true si l'email a été mis en file d'envoi (envoyé en arrière-plan par le worker) */
-    public static function envoyer(Entreprise $entreprise, string $statut, ?string $motif = null, array $aCorriger = []): bool
+    /**
+     * @param string|null $lien adresse du bouton (ex. lien personnel « compléter mon dossier »),
+     *                          sinon l'adresse de connexion de l'espace professionnel
+     * @return bool true si l'email a été mis en file d'envoi (envoyé en arrière-plan par le worker)
+     */
+    public static function envoyer(Entreprise $entreprise, string $statut, ?string $motif = null, array $aCorriger = [], ?string $lien = null): bool
     {
         $user = $entreprise->user;
         if (!$user) {
@@ -32,7 +39,7 @@ class NotificationEntreprise
                 $statut,
                 $entreprise->nom_entreprise,
                 ParametresSite::tous()['nom_plateforme'] ?? config('app.name'),
-                self::lienConnexion($user->email),
+                $lien ?? self::lienConnexion($user->email),
                 $motif,
                 $aCorriger,
             ));
@@ -40,6 +47,29 @@ class NotificationEntreprise
         } catch (\Throwable $e) {
             report($e);
             return false;
+        }
+    }
+
+    /** Prévient les admins qu'un dossier attend leur vérification (nouveau ou complété). */
+    public static function prevenirAdmins(Entreprise $entreprise, bool $complete = false): void
+    {
+        $admins = User::where('role', 'admin')->pluck('email')->filter()->all();
+        if (!$admins) {
+            return;
+        }
+        try {
+            foreach ($admins as $email) {
+                Mail::to($email)->send(new EntrepriseAVerifier(
+                    $entreprise->nom_entreprise,
+                    Kyc::FORMES[$entreprise->forme_juridique] ?? (string) $entreprise->forme_juridique,
+                    (string) $entreprise->pays,
+                    ParametresSite::tous()['nom_plateforme'] ?? config('app.name'),
+                    config('app.front_url') . '/admin/entreprises/' . $entreprise->user_id,
+                    $complete,
+                ));
+            }
+        } catch (\Throwable $e) {
+            report($e);
         }
     }
 }
