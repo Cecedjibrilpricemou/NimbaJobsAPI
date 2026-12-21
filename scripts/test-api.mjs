@@ -250,6 +250,14 @@ check('Étudiant postule avec un fichier .txt -> refusé', await callForm('/post
 check('Étudiant postule avec un CV en texte (JSON) -> refusé (lot 3)', await call('POST', '/postuler', { token: tEtu, body: {
   offre_id: offreId, lettre_motivation: lettre, cv: 'mon-cv.pdf',
 } }), 422);
+const sansLettre = check('Postuler sans lettre (ni texte ni PDF) -> refusé', await callForm('/postuler', tEtu, {
+  offre_id: String(offreId), cv: pdf(),
+}), 422);
+const msgLettre = String(sansLettre.body?.message ?? '').includes('joignez-la en PDF');
+msgLettre ? ok++ : ko++; console.log(`${msgLettre ? '✅' : '❌'} Message « écrivez votre lettre ou joignez-la en PDF »`);
+check('Lettre jointe dans un autre format que PDF -> refusée', await callForm('/postuler', tEtu, {
+  offre_id: String(offreId), cv: pdf(), lettre: { blob: new Blob(['texte'], { type: 'text/plain' }), nom: 'lettre.txt' },
+}), 422);
 const cand = check('Étudiant postule avec un CV PDF', await callForm('/postuler', tEtu, {
   offre_id: String(offreId), lettre_motivation: lettre, cv: pdf(),
 }), 201);
@@ -261,6 +269,7 @@ check('Étudiant -> postuler 2 fois refusé', await callForm('/postuler', tEtu, 
   offre_id: String(offreId), lettre_motivation: lettre, cv: pdf(),
 }), 409);
 check('Étudiant -> voir SA candidature', await call('GET', `/show-candidature/${candId}`, { token: tEtu }), 200);
+check('Lettre écrite : aucun fichier de lettre à télécharger', await call('GET', `/candidature/${candId}/lettre`, { token: tEtu }), 404);
 check('Étudiant -> mes candidatures', await call('GET', '/mes-candidatures', { token: tEtu }), 200);
 check('Étudiant -> modifier sa lettre (en attente)', await call('PUT', `/candidature/${candId}`, { token: tEtu, body: {
   lettre_motivation: lettre + ' (version corrigée)',
@@ -280,7 +289,18 @@ const masque3 = fiche1.status === 200 && !pFiche.includes('date_naissance') && !
 masque3 ? ok++ : ko++; console.log(`${masque3 ? '✅' : '❌'} … et dans le détail d'une candidature`);
 const dl = await fetch(`${API}/candidature/${candId}/cv`, { headers: { Authorization: `Bearer ${tEnt}` } });
 check('Entreprise -> télécharger le CV PDF', { status: dl.status, body: dl.headers.get('content-type') }, 200);
-check('Entreprise -> accepter la candidature', await call('PUT', `/validercandidatures/${candId}`, { token: tEnt }), 200);
+console.log('--- Pas d\'acceptation sans entretien');
+const sansEntretien = check('Accepter sans entretien -> refusé', await call('PUT', `/validercandidatures/${candId}`, { token: tEnt }), 422);
+const msgSans = String(sansEntretien.body?.message ?? '').includes('Programmez d\'abord un entretien');
+msgSans ? ok++ : ko++; console.log(`${msgSans ? '✅' : '❌'} Message « programmez d'abord un entretien »`);
+const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+check('Programmer l\'entretien', await call('PUT', `/candidature/${candId}/statut`, { token: tEnt, body: {
+  status: 'entretien', date_entretien: `${demain} 10:00`, lieu_entretien: 'Siège, Kaloum' } }), 200);
+const avantEntretien = check('Accepter avant l\'heure de l\'entretien -> refusé', await call('PUT', `/validercandidatures/${candId}`, { token: tEnt }), 422);
+const msgAvant = String(avantEntretien.body?.message ?? '').includes('après l\'entretien du');
+msgAvant ? ok++ : ko++; console.log(`${msgAvant ? '✅' : '❌'} Message avec la date de l'entretien`);
+adminDeTestArgs(['entretien-passe', String(candId)]);
+check('Entreprise -> accepter la candidature après l\'entretien', await call('PUT', `/validercandidatures/${candId}`, { token: tEnt }), 200);
 const nbVal = check('Compteur "validées" de l\'entreprise', await call('GET', '/entreprise/me/candidatures/validees/count', { token: tEnt }), 200);
 if (nbVal.body.candidatures_validees === 1) { ok++; console.log('✅ Compteur validées = 1 (était toujours 0 avant)'); }
 else { ko++; console.log('❌ Compteur validées =', nbVal.body.candidatures_validees); }
@@ -657,6 +677,7 @@ console.log('--- Emploi (confirmation d\'embauche) et freelance (fiche de missio
     const o = await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `${titre} ${t}`, description: `Description ${titre}`,
       duree: type === 'emploi' ? 'CDI' : '1 mois', location: 'Conakry', date_debut: today, date_fin: fin, type, ...extra } });
     const c = await callForm('/postuler', tEtu, { offre_id: String(o.body.offre?.id), lettre_motivation: lettre, cv: pdf() });
+    adminDeTestArgs(['entretien-passe', String(c.body.candidature?.id)]); // pas d'acceptation sans entretien
     const acc = await call('PUT', `/candidature/${c.body.candidature?.id}/statut`, { token: tEnt, body: { status: 'acceptee' } });
     return acc.body?.stage_id ? (await call('GET', `/stages/${acc.body.stage_id}`, { token: tEnt })).body : null;
   };

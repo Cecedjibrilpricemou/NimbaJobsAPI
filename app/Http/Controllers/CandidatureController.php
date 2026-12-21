@@ -69,6 +69,23 @@ class CandidatureController extends Controller
         }
     }
 
+    /** Lettre de motivation jointe : PDF de 2 Mo maximum, comme le CV. */
+    private const REGLE_LETTRE = ['nullable', 'file', 'mimes:pdf', 'max:2048'];
+    private const MESSAGES_LETTRE = [
+        'lettre.file'  => 'La lettre de motivation doit être un fichier PDF.',
+        'lettre.mimes' => 'La lettre de motivation doit être un fichier PDF.',
+        'lettre.max'   => 'La lettre de motivation ne doit pas dépasser 2 Mo.',
+    ];
+
+    /** Supprime la lettre jointe d'une candidature, s'il y en a une. */
+    private function supprimerFichierLettre(Candidature $candidature): void
+    {
+        $chemin = $candidature->getAttributes()['lettre_fichier'] ?? null;
+        if ($chemin) {
+            Storage::disk(self::DISQUE_CV)->delete($chemin);
+        }
+    }
+
     /**
      * Liste des candidatures selon le rôle :
      *   étudiant = les siennes, entreprise = celles de ses offres, admin = toutes.
@@ -119,10 +136,14 @@ class CandidatureController extends Controller
 
         $validated = $request->validate([
             'offre_id'          => 'required|integer|exists:offres,id',
-            'lettre_motivation' => 'required|string|min:20|max:5000',
+            // La lettre est écrite OU jointe en PDF (l'un des deux est obligatoire)
+            'lettre_motivation' => 'nullable|required_without:lettre|string|min:20|max:5000',
+            'lettre'            => self::REGLE_LETTRE,
             // Priorité 2 : le CV est facultatif si le profil en contient déjà un
             'cv'                => $this->regleCv(false),
         ], [
+            ...self::MESSAGES_LETTRE,
+            'lettre_motivation.required_without' => 'Écrivez votre lettre de motivation ou joignez-la en PDF.',
             'offre_id.exists'       => "Cette offre n'existe pas.",
             'lettre_motivation.min' => 'La lettre de motivation doit contenir au moins 20 caractères.',
             'cv.required'           => 'Ajoutez votre CV au format PDF.',
@@ -165,18 +186,21 @@ class CandidatureController extends Controller
             return response()->json(['message' => 'Ajoutez votre CV (PDF) ou enregistrez-en un dans votre profil.'], 422);
         }
 
+        $lettre = $request->hasFile('lettre') ? $request->file('lettre')->store('lettres', self::DISQUE_CV) : null;
+
         try {
             $candidature = Candidature::create([
                 'user_id'           => $user->id,
                 'offre_id'          => $offre->id,
-                'lettre_motivation' => $validated['lettre_motivation'],
+                'lettre_motivation' => $validated['lettre_motivation'] ?? null,
+                'lettre_fichier'    => $lettre,
                 'cv'                => $cv,
                 // Correction : l'ancien code écrivait "statut" (colonne inexistante)
                 'status'            => Candidature::STATUS_EN_ATTENTE,
             ]);
         } catch (UniqueConstraintViolationException) {
             // Deux envois quasi simultanés : l'index unique en base a bloqué le doublon
-            Storage::disk(self::DISQUE_CV)->delete($cv);
+            Storage::disk(self::DISQUE_CV)->delete(array_filter([$cv, $lettre]));
             return response()->json(['message' => 'Vous avez déjà postulé à cette offre.'], 409);
         }
 
@@ -229,13 +253,26 @@ class CandidatureController extends Controller
             }
 
             $validated = $request->validate([
-                'lettre_motivation' => 'sometimes|string|min:20|max:5000',
+                'lettre_motivation' => 'sometimes|nullable|string|min:20|max:5000',
+                'lettre'            => self::REGLE_LETTRE,
                 'cv'                => $this->regleCv(false),
-            ]);
+            ], self::MESSAGES_LETTRE);
+            unset($validated['lettre']);
+
+            // Il doit toujours rester une lettre : écrite ou jointe
+            $texte = array_key_exists('lettre_motivation', $validated) ? $validated['lettre_motivation'] : $candidature->lettre_motivation;
+            if (!$texte && !$request->hasFile('lettre') && !$candidature->a_lettre_fichier) {
+                return response()->json(['message' => 'Écrivez votre lettre de motivation ou joignez-la en PDF.',
+                    'errors' => ['lettre_motivation' => ['Écrivez votre lettre de motivation ou joignez-la en PDF.']]], 422);
+            }
 
             if ($request->hasFile('cv')) {
                 $this->supprimerFichierCv($candidature); // on remplace l'ancien PDF
                 $validated['cv'] = $this->enregistrerCv($request);
+            }
+            if ($request->hasFile('lettre')) {
+                $this->supprimerFichierLettre($candidature); // on remplace l'ancienne lettre
+                $validated['lettre_fichier'] = $request->file('lettre')->store('lettres', self::DISQUE_CV);
             }
 
             $candidature->update($validated);
@@ -269,6 +306,7 @@ class CandidatureController extends Controller
         }
 
         $this->supprimerFichierCv($candidature);
+        $this->supprimerFichierLettre($candidature);
         $candidature->delete();
 
         return response()->json(['message' => 'La candidature a été supprimée avec succès.'], 200);
@@ -337,6 +375,16 @@ class CandidatureController extends Controller
             return response()->json(['message' => 'Candidature consultée.', 'candidature' => $candidature]);
         }
 
+        // Pas d'acceptation sans entretien : un entretien doit avoir eu lieu (même règle pour l'admin)
+        if ($nouveau === Candidature::STATUS_ACCEPTEE && $candidature->status !== Candidature::STATUS_ACCEPTEE
+            && !$candidature->entretienPasse()) {
+            $message = $candidature->date_entretien
+                ? 'Vous pourrez accepter cette candidature après l\'entretien du '
+                    . $candidature->date_entretien->timezone(config('app.timezone'))->format('d/m/Y \à H\hi') . '.'
+                : "Programmez d'abord un entretien avec ce candidat : vous pourrez l'accepter après l'entretien.";
+            return response()->json(['message' => $message, 'errors' => ['status' => [$message]]], 422);
+        }
+
         $donnees = ['status' => $nouveau, 'vue_le' => $candidature->vue_le ?? now()];
         if (array_key_exists('message', $validated)) {
             $donnees['message_entreprise'] = $validated['message'];
@@ -395,5 +443,32 @@ class CandidatureController extends Controller
         }
 
         return Storage::disk(self::DISQUE_CV)->download($candidature->cv, "CV-candidature-{$candidature->id}.pdf");
+    }
+
+    /**
+     * Télécharger la lettre de motivation jointe (PDF).
+     * Même règle d'accès que le CV : le candidat auteur, l'entreprise de l'offre, l'admin.
+     */
+    public function telechargerLettre($id)
+    {
+        $candidature = Candidature::with('offre')->find($id);
+
+        if (!$candidature) {
+            return response()->json(['message' => 'Candidature introuvable.'], 404);
+        }
+        if (!$this->peutGerer(Auth::user(), $candidature)) {
+            return response()->json(['message' => 'Accès refusé à cette lettre.'], 403);
+        }
+        $chemin = $candidature->getAttributes()['lettre_fichier'] ?? null;
+        if (!$chemin || !Storage::disk(self::DISQUE_CV)->exists($chemin)) {
+            return response()->json(['message' => 'Aucune lettre jointe à cette candidature.'], 404);
+        }
+
+        // Ouvrir la lettre côté entreprise = candidature "vue", comme pour le CV
+        if (Auth::user()->role !== 'etudiant' && $candidature->status === Candidature::STATUS_EN_ATTENTE) {
+            $candidature->update(['status' => Candidature::STATUS_VUE, 'vue_le' => now()]);
+        }
+
+        return Storage::disk(self::DISQUE_CV)->download($chemin, "Lettre-candidature-{$candidature->id}.pdf");
     }
 }
