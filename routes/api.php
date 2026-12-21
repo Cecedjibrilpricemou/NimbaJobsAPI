@@ -109,7 +109,8 @@ Route::get('nombre-entreprises', [UserController::class, 'nombreEntreprises'])->
 /* ======================================================================
  | 2. ROUTES AUTHENTIFIÉES (tout utilisateur connecté)
  * ====================================================================== */
-Route::middleware('auth:api')->group(function () {
+// compte.actif : une entreprise bloquée perd l'accès même avec une session ouverte (lot A2)
+Route::middleware(['auth:api', 'compte.actif'])->group(function () {
 
     // Session JWT
     Route::post('logout', [AuthController::class, 'logout'])->name('auth.logout');
@@ -207,6 +208,8 @@ Route::middleware('auth:api')->group(function () {
         Route::put('refusercandidatures/{id}', [CandidatureController::class, 'refuserCandidature'])->whereNumber('id')->name('candidatures.refuser');
         // Priorité 2 : suivi complet (vue, entretien, acceptée, refusée) avec message au candidat
         Route::put('candidature/{id}/statut', [CandidatureController::class, 'changerStatut'])->whereNumber('id')->name('candidatures.statut');
+        // Lot A2 : revenir sur une acceptation (motif obligatoire, email au candidat, dossier clos)
+        Route::post('candidature/{id}/annuler-acceptation', [CandidatureController::class, 'annulerAcceptation'])->whereNumber('id')->name('candidatures.annuler_acceptation');
         Route::get('offrescandidature/{id}', [OffreController::class, 'candidatoffre'])->whereNumber('id')->name('offres.candidatures');
     });
 
@@ -260,6 +263,9 @@ Route::middleware('auth:api')->group(function () {
         Route::post('admin/entreprises/{id}/completer', [KycAdminController::class, 'demanderComplements'])->whereNumber('id')->name('admin.kyc.completer');
         Route::put('validerentreprise/{id}', [UserController::class, 'validerentreprise'])->whereNumber('id')->name('admin.entreprises.valider');
         Route::put('refuserentreprise/{id}', [UserController::class, 'refuserentreprise'])->whereNumber('id')->name('admin.entreprises.refuser');
+        // Lot A2 : bloquer (motif obligatoire) puis débloquer une entreprise validée
+        Route::put('admin/entreprises/{id}/bloquer', [\App\Http\Controllers\BlocageEntrepriseController::class, 'bloquer'])->whereNumber('id')->name('admin.entreprises.bloquer');
+        Route::put('admin/entreprises/{id}/debloquer', [\App\Http\Controllers\BlocageEntrepriseController::class, 'debloquer'])->whereNumber('id')->name('admin.entreprises.debloquer');
 
         Route::get('messages', [MessageController::class, 'index'])->name('admin.messages');
 

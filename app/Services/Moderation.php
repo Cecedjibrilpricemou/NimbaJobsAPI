@@ -113,7 +113,8 @@ class Moderation
      * Décision de l'admin sur une offre en vérification ou signalée :
      *  - retablir  : l'offre revient en ligne (les mots détectés sont acceptés) ;
      *  - retirer   : l'offre n'est plus visible ;
-     *  - suspendre : l'offre est retirée et l'entreprise suspendue (toutes ses offres disparaissent).
+     *  - suspendre : l'offre est retirée et l'entreprise bloquée (toutes ses offres disparaissent ;
+     *                l'admin peut la débloquer, lot A2).
      */
     public static function decider(Offre $offre, string $decision, ?string $motif, User $admin): void
     {
@@ -137,9 +138,10 @@ class Moderation
             $offre->forceFill($changements)->save();
 
             if ($decision === 'suspendre' && $offre->entreprise) {
-                $offre->entreprise->update(['statut' => 'annuler', 'decide_par' => $admin->id, 'decide_le' => now(),
+                // Lot A2 : l'entreprise est bloquée (et non refusée) : l'admin peut la débloquer
+                $offre->entreprise->update(['statut' => 'bloque', 'decide_par' => $admin->id, 'decide_le' => now(),
                                             'motif_decision' => $motif]);
-                $offre->entreprise->tracer('suspendue', $motif, $admin->id);
+                $offre->entreprise->tracer('bloquee', $motif, $admin->id);
             }
 
             $enAttente = $offre->signalements()->where('statut', Signalement::STATUT_EN_ATTENTE);
@@ -181,9 +183,9 @@ class Moderation
                  'Rappel : sur notre plateforme, une offre ne peut jamais demander de l\'argent aux candidats.'],
             ],
             default => [
-                'Votre compte entreprise est suspendu',
-                'Votre compte entreprise est suspendu',
-                ["Après vérification de votre offre « {$offre->titre} », votre compte entreprise est suspendu et vos offres ne sont plus visibles.",
+                'Votre compte entreprise est bloqué',
+                'Votre compte entreprise est bloqué',
+                ["Après vérification de votre offre « {$offre->titre} », votre compte entreprise est bloqué et vos offres ne sont plus visibles.",
                  'Pour toute question, répondez à cet email ou contactez notre équipe.'],
             ],
         };

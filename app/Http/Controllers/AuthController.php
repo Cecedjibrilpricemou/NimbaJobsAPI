@@ -508,6 +508,13 @@ class AuthController extends Controller
                 'statut_entreprise' => 'a_completer',
             ], 403);
         }
+        if ($e->statut === 'bloque') {
+            return response()->json([
+                'error' => 'Votre compte entreprise est bloqué.' . ($e->motif_decision ? " Motif : {$e->motif_decision}" : '')
+                    . " Si vous pensez qu'il s'agit d'une erreur, répondez à l'email reçu.",
+                'statut_entreprise' => 'bloque',
+            ], 403);
+        }
         if ($e->statut === 'annuler') {
             return response()->json([
                 'error' => "Votre demande d'inscription n'a pas été acceptée." . ($e->motif_decision ? " Motif : {$e->motif_decision}" : ''),

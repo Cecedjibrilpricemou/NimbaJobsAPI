@@ -181,6 +181,13 @@ public function refuserentreprise(Request $request, $id)
         ], 404);
     }
 
+    // Lot A2 : une entreprise validée se bloque (et se débloque), elle ne se refuse plus
+    if (in_array($entreprise->statut, ['valider', 'bloque'], true)) {
+        return response()->json([
+            'message' => "Cette entreprise est déjà validée : utilisez « Bloquer » (ou « Débloquer »)."
+        ], 422);
+    }
+
     // 🔁 Vérifie si déjà annulée
     if ($entreprise->statut === 'annuler') {
         return response()->json([
