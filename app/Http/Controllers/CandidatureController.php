@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\EmailSimple;
 use App\Models\Candidature;
 use App\Models\Profile;
 use App\Models\Offre;
+use App\Models\Stage;
+use App\Support\ParametresSite;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -335,8 +340,9 @@ class CandidatureController extends Controller
      * - "vue"       : posé automatiquement quand l'entreprise ouvre la candidature ;
      * - "entretien" : date (future) et lieu obligatoires ;
      * - "message"   : texte visible par le candidat (consignes, motif de refus...).
-     * Une décision (acceptée / refusée) peut être corrigée, mais on ne
-     * revient jamais à "reçue".
+     * Un refus peut être corrigé (acceptation après l'entretien), mais on ne
+     * revient jamais à "reçue". Une acceptation ne se retire que par
+     * annulerAcceptation() (motif obligatoire) ; une acceptation annulée est définitive.
      */
     public function changerStatut(Request $request, $id)
     {
@@ -366,6 +372,16 @@ class CandidatureController extends Controller
         ]);
 
         $nouveau = $validated['status'];
+
+        // Lot A2 : une acceptation ne se retire que par « Annuler l'acceptation » (motif obligatoire),
+        // et une acceptation annulée est définitive
+        if ($candidature->status === Candidature::STATUS_ANNULEE && $nouveau !== Candidature::STATUS_VUE) {
+            return response()->json(['message' => "L'acceptation de cette candidature a été annulée : la décision est définitive."], 422);
+        }
+        if ($candidature->status === Candidature::STATUS_ACCEPTEE && $nouveau !== Candidature::STATUS_ACCEPTEE
+            && $nouveau !== Candidature::STATUS_VUE) {
+            return response()->json(['message' => "Cette candidature est acceptée : utilisez « Annuler l'acceptation » et indiquez le motif."], 422);
+        }
 
         // "vue" ne fait que marquer la lecture : sans effet si la candidature a déjà avancé
         if ($nouveau === Candidature::STATUS_VUE) {
@@ -415,6 +431,87 @@ class CandidatureController extends Controller
             'candidature' => $candidature->fresh(),
             'stage_id' => $stage?->id,
         ], 200);
+    }
+
+    /**
+     * Lot A2 : l'entreprise (ou l'admin) revient sur une acceptation.
+     * Motif obligatoire, envoyé au candidat par email et gardé dans la candidature.
+     * Le dossier ouvert à l'acceptation (stage, embauche, mission) est clos même
+     * s'il a commencé ; seul un dossier déjà terminé (évalué) bloque l'annulation.
+     */
+    public function annulerAcceptation(Request $request, $id)
+    {
+        $candidature = Candidature::with('offre')->find($id);
+        if (!$candidature) {
+            return response()->json(['message' => 'Candidature introuvable.'], 404);
+        }
+        $user = Auth::user();
+        if ($user->role === 'etudiant' || !$this->peutGerer($user, $candidature)) {
+            return response()->json(['message' => 'Non autorisé.'], 403);
+        }
+
+        $donnees = $request->validate(['motif' => 'required|string|min:10|max:1000'], [
+            'motif.required' => "Indiquez le motif de l'annulation : il sera envoyé au candidat.",
+            'motif.min'      => 'Le motif doit faire au moins 10 caractères.',
+        ]);
+        $motif = trim($donnees['motif']);
+
+        if ($candidature->status !== Candidature::STATUS_ACCEPTEE) {
+            return response()->json(['message' => "Seule une candidature acceptée peut être annulée."], 422);
+        }
+        $stage = Stage::where('candidature_id', $candidature->id)->latest('id')->first();
+        if ($stage?->statut === Stage::EVALUE) {
+            return response()->json(['message' => 'Le ' . $stage->libelle('periode') . " est terminé et évalué : l'acceptation ne peut plus être annulée."], 422);
+        }
+
+        $stageClos = DB::transaction(function () use ($candidature, $stage, $motif) {
+            $candidature->update(['status' => Candidature::STATUS_ANNULEE, 'annulee_le' => now(), 'motif_annulation' => $motif]);
+            if ($stage && in_array($stage->statut, [Stage::CONVENTION, Stage::EN_COURS], true)) {
+                $stage->update(['statut' => Stage::ANNULE, 'annule_le' => now(),
+                                'motif_annulation' => "Acceptation annulée par l'entreprise. Motif : {$motif}"]);
+                return $stage;
+            }
+            return null;
+        });
+
+        $this->prevenirAnnulation($candidature, $motif, $stageClos);
+
+        return response()->json([
+            'message' => "Acceptation annulée. Le candidat en est informé par email."
+                . ($stageClos ? ' Le ' . $stageClos->libelle('dossier') . ' est clos.' : ''),
+            'candidature' => $candidature->fresh(),
+        ]);
+    }
+
+    /** Email au candidat : l'entreprise a annulé l'acceptation, avec le motif */
+    private function prevenirAnnulation(Candidature $candidature, string $motif, ?Stage $stage): void
+    {
+        $candidat = $candidature->user;
+        if (!$candidat?->email) return;
+        $offre = $candidature->offre;
+        $prenom = $candidat->profile?->prenom;
+        $lignes = [
+            "{$offre->nomRecruteur()} a annulé l'acceptation de votre candidature au poste « {$offre->titre} ».",
+            "Motif : {$motif}",
+        ];
+        if ($stage) {
+            $lignes[] = 'Le ' . $stage->libelle('dossier') . ' lié à cette candidature est clos.';
+        }
+        $lignes[] = 'Vous pouvez continuer à postuler à d\'autres offres depuis votre espace candidat.';
+        try {
+            Mail::to($candidat->email)->send(new EmailSimple(
+                "Votre candidature « {$offre->titre} » : acceptation annulée",
+                $prenom ? "Bonjour {$prenom}" : 'Bonjour',
+                "L'acceptation de votre candidature est annulée",
+                $lignes,
+                ParametresSite::tous()['nom_plateforme'] ?? config('app.name'),
+                'Candidature',
+                'Voir mes candidatures',
+                config('app.front_url') . '/dashboardetudiant/candidature',
+            ));
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**
