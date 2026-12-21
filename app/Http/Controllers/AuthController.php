@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Services\OtpConnexionService;
 use App\Services\NotificationEntreprise;
+use App\Services\LienDossier;
+use App\Models\DocumentEntreprise;
+use Illuminate\Support\Facades\Storage;
 use App\Support\Kyc;
 use App\Support\ProfilCandidat;
 use App\Support\Conditions;
@@ -179,12 +182,17 @@ class AuthController extends Controller
             return response()->json(['error' => $message, 'espace_attendu' => $espaceDuCompte], 403);
         }
 
-        // KYC : une entreprise non encore validée peut se connecter, mais
-        // n'accède qu'à "Mon dossier" (pièces, suivi) ; publier reste réservé
-        // aux comptes validés (middleware "entreprise" / "adminentreprise").
         if ($user->role === 'entreprise' && !$user->entreprise) {
             Auth::logout();
             return response()->json(['error' => 'Compte entreprise incomplet. Contactez l\'administrateur.'], 403);
+        }
+
+        // Une entreprise ne se connecte qu'APRÈS la validation de son dossier par l'admin.
+        // (Le mot de passe est vérifié avant : rien n'est révélé à un inconnu.)
+        // Seule exception : "brouillon" = email pas encore vérifié, le code sert à le vérifier.
+        if ($user->role === 'entreprise' && !in_array($user->entreprise->statut, ['valider', 'brouillon'], true)) {
+            Auth::logout();
+            return $this->refusEntrepriseNonValidee($user->entreprise);
         }
 
         // Double authentification : le mot de passe est bon, mais le jeton
@@ -246,6 +254,12 @@ class AuthController extends Controller
         // Code reçu par email et saisi : l'adresse est vérifiée
         if (!$user->email_verified_at) {
             $user->forceFill(['email_verified_at' => now()])->save();
+        }
+
+        // Entreprise pas encore validée : le code a seulement vérifié son email.
+        // Son dossier part à l'admin ; aucune connexion avant la validation.
+        if ($user->role === 'entreprise' && $user->entreprise && $user->entreprise->statut !== 'valider') {
+            return $this->apresVerificationEntreprise($user->entreprise);
         }
 
         $token = Auth::login($user);
@@ -343,19 +357,37 @@ class AuthController extends Controller
         ]);
     }
     /**
-     * Inscription d'une entreprise — KYC.
+     * Inscription d'une entreprise — KYC, en une seule fois (envoi multipart) :
      *  - informations légales (forme juridique, RCCM / NIF ou agrément, siège)
-     *    et responsable du compte (nom, prénom, fonction, email, téléphone) ;
-     *  - le compte est créé en "brouillon" : l'entreprise vérifie son email
-     *    (code à 6 chiffres), puis dépose ses pièces dans "Mon dossier" et
-     *    le soumet ; l'admin l'examine avant de l'activer.
-     * Réponse identique à la connexion (challenge du code) : le front enchaîne
-     * sur la page de saisie du code.
+     *    et responsable du compte ;
+     *  - pièces justificatives obligatoires (documents[rccm], documents[identite]…) :
+     *    sans elles, le compte n'est pas créé.
+     * Le compte reste en "brouillon" jusqu'à la saisie du code reçu par email
+     * (vérification de l'adresse) ; le dossier part alors à l'admin. L'entreprise
+     * ne peut se connecter qu'après la validation de son dossier.
      */
     public function registerEntreprise(Request $request)
     {
         $forme = $request->input('forme_juridique');
+        $sansRccmNif = in_array($forme, Kyc::SANS_RCCM_NIF, true);
+        // Pièces obligatoires selon la forme juridique et le rôle du responsable
+        $modele = (new Entreprise())->forceFill([
+            'forme_juridique' => $forme,
+            'resp_representant_legal' => filter_var($request->input('resp_representant_legal'), FILTER_VALIDATE_BOOLEAN),
+        ]);
+        $obligatoires = Kyc::piecesObligatoires($modele);
+        $reglesPieces = ['documents' => 'required|array'];
+        $messagesPieces = ['documents.required' => 'Joignez les pièces justificatives demandées.'];
+        foreach (Kyc::TYPES_DOCUMENTS as $type => $libelle) {
+            $reglesPieces["documents.$type"] = [in_array($type, $obligatoires, true) ? 'required' : 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'];
+            $messagesPieces["documents.$type.required"] = "Pièce obligatoire : {$libelle}.";
+            $messagesPieces["documents.$type.mimes"] = "{$libelle} : formats acceptés PDF, JPG ou PNG.";
+            $messagesPieces["documents.$type.max"] = "{$libelle} : le fichier ne doit pas dépasser 5 Mo.";
+            $messagesPieces["documents.$type.uploaded"] = "{$libelle} : l'envoi du fichier a échoué. Réessayez.";
+        }
+
         $donnees = $request->validate([
+            ...$reglesPieces,
             'nom_entreprise'   => 'required|string|max:255',
             'forme_juridique'  => ['required', Rule::in(array_keys(Kyc::FORMES))],
             'secteur_activite' => 'required|string|max:100',
@@ -364,8 +396,8 @@ class AuthController extends Controller
             'adresse_siege'    => 'required|string|max:255',
             'site_web'         => 'nullable|url|max:255',
             'contact'          => ['required', 'string', 'max:20', 'regex:/^\+?[0-9 ]{8,20}$/', 'unique:entreprises,contact'],
-            'rccm'             => [Rule::requiredIf(!in_array($forme, ['ong', 'public'], true)), 'nullable', 'string', 'max:60', Kyc::REGLE_IDENTIFIANT, 'unique:entreprises,rccm'],
-            'nif'              => [Rule::requiredIf(!in_array($forme, ['ong', 'public'], true)), 'nullable', 'string', 'max:30', Kyc::REGLE_IDENTIFIANT, 'unique:entreprises,nif'],
+            'rccm'             => [Rule::requiredIf(!$sansRccmNif), 'nullable', 'string', 'max:60', Kyc::REGLE_IDENTIFIANT, 'unique:entreprises,rccm'],
+            'nif'              => [Rule::requiredIf(!$sansRccmNif), 'nullable', 'string', 'max:30', Kyc::REGLE_IDENTIFIANT, 'unique:entreprises,nif'],
             'numero_agrement'  => [Rule::requiredIf($forme === 'ong'), 'nullable', 'string', 'max:60', Kyc::REGLE_IDENTIFIANT, 'unique:entreprises,numero_agrement'],
             'resp_prenom'      => 'required|string|max:100',
             'resp_nom'         => 'required|string|max:100',
@@ -377,6 +409,7 @@ class AuthController extends Controller
             'password'         => 'required|string|min:8',
             'cgu'              => Conditions::REGLE,
         ], [
+            ...$messagesPieces,
             'cgu.accepted'           => Conditions::MESSAGE,
             'pays.required'          => 'Indiquez le pays du siège de l\'entreprise.',
             'pays.in'                => 'Choisissez un pays dans la liste.',
@@ -392,6 +425,7 @@ class AuthController extends Controller
             'nif.regex'              => 'Numéro fiscal invalide (lettres, chiffres, points, tirets ou barres obliques).',
         ]);
 
+        $chemins = []; // fichiers déjà écrits, supprimés si l'inscription échoue
         try {
             DB::beginTransaction();
 
@@ -403,15 +437,36 @@ class AuthController extends Controller
             $user->forceFill(Conditions::acceptation())->save();
 
             $entreprise = Entreprise::create([
-                ...collect($donnees)->except(['email', 'password', 'cgu'])->all(),
+                ...collect($donnees)->except(['email', 'password', 'cgu', 'documents'])->all(),
                 'user_id' => $user->id,
-                'statut'  => 'brouillon', // dossier pas encore soumis
+                'statut'  => 'brouillon', // email à vérifier, puis envoi à l'admin
             ]);
-            $entreprise->tracer('inscription', 'Compte créé, dossier à compléter.', $user->id);
+            $entreprise->tracer('inscription', 'Compte créé avec ses pièces justificatives.', $user->id);
+
+            foreach ($request->file('documents', []) as $type => $fichier) {
+                if (!array_key_exists($type, Kyc::TYPES_DOCUMENTS) || !$fichier) {
+                    continue;
+                }
+                $chemin = $fichier->store("kyc/{$entreprise->id}", DossierEntrepriseController::DISQUE);
+                $chemins[] = $chemin;
+                DocumentEntreprise::create([
+                    'entreprise_id' => $entreprise->id,
+                    'type' => $type,
+                    'chemin' => $chemin,
+                    'nom_original' => mb_substr($fichier->getClientOriginalName(), 0, 200),
+                    'mime' => $fichier->getMimeType(),
+                    'taille' => $fichier->getSize(),
+                    'statut' => 'en_attente',
+                ]);
+                $entreprise->tracer('document_depose', Kyc::TYPES_DOCUMENTS[$type], $user->id);
+            }
 
             DB::commit();
         } catch (\Throwable $e) {
             DB::rollBack();
+            foreach ($chemins as $chemin) {
+                Storage::disk(DossierEntrepriseController::DISQUE)->delete($chemin);
+            }
             Log::error('Inscription entreprise échouée', ['exception' => $e]);
             return response()->json(['message' => "Erreur lors de l'enregistrement. Veuillez réessayer."], 500);
         }
@@ -422,17 +477,72 @@ class AuthController extends Controller
         } catch (\Throwable $e) {
             report($e);
             return response()->json([
-                'message' => "Compte créé, mais le code n'a pas pu être envoyé. Connectez-vous depuis l'espace professionnel pour en recevoir un.",
+                'message' => "Dossier enregistré, mais le code n'a pas pu être envoyé. Connectez-vous depuis l'espace professionnel pour en recevoir un.",
             ], 201);
         }
 
         return response()->json([
-            'message'      => 'Compte créé. Saisissez le code envoyé par email pour continuer.',
+            'message'      => 'Dossier enregistré. Saisissez le code envoyé par email pour confirmer votre adresse.',
             'otp_requis'   => true,
             'challenge'    => $challenge,
             'email_masque' => OtpConnexionService::masquerEmail($user->email),
             'expire_dans'  => OtpConnexionService::DUREE_MINUTES * 60,
             'renvoi_dans'  => OtpConnexionService::DELAI_RENVOI_SECONDES,
         ], 201);
+    }
+
+    /** Connexion refusée à une entreprise dont le dossier n'est pas (encore) validé. */
+    private function refusEntrepriseNonValidee(Entreprise $e)
+    {
+        if ($e->statut === 'a_completer') {
+            // Lien expiré (ou jamais reçu) : le mot de passe est bon, on en renvoie un nouveau
+            $renvoye = false;
+            if (!LienDossier::valable($e)) {
+                $renvoye = NotificationEntreprise::envoyer($e, 'a_completer', $e->motif_decision,
+                    KycAdminController::piecesACorriger($e), LienDossier::creer($e));
+            }
+            return response()->json([
+                'error' => $renvoye
+                    ? 'Votre dossier est à compléter. Nous venons de vous renvoyer par email le lien pour le compléter.'
+                    : 'Votre dossier est à compléter : utilisez le lien reçu par email (valable 7 jours).',
+                'statut_entreprise' => 'a_completer',
+            ], 403);
+        }
+        if ($e->statut === 'annuler') {
+            return response()->json([
+                'error' => "Votre demande d'inscription n'a pas été acceptée." . ($e->motif_decision ? " Motif : {$e->motif_decision}" : ''),
+                'statut_entreprise' => 'annuler',
+            ], 403);
+        }
+        return response()->json([
+            'error' => "Votre compte est en cours de vérification. Vous recevrez un email dès qu'il sera validé (sous 48 h).",
+            'statut_entreprise' => $e->statut,
+        ], 403);
+    }
+
+    /** Code saisi par une entreprise non validée : son email est vérifié, son dossier part à l'admin. */
+    private function apresVerificationEntreprise(Entreprise $e)
+    {
+        if ($e->statut === 'brouillon') {
+            [$champs, $pieces] = DossierEntrepriseController::manques($e);
+            if ($champs || $pieces) {
+                // Ne devrait pas arriver (pièces obligatoires à l'inscription) : lien pour compléter
+                $e->update(['statut' => 'a_completer']);
+                $e->tracer('complements_demandes', 'Dossier incomplet à l\'inscription.');
+                NotificationEntreprise::envoyer($e, 'a_completer', null, KycAdminController::piecesACorriger($e), LienDossier::creer($e));
+                return response()->json([
+                    'message' => 'Email vérifié. Il manque des éléments à votre dossier : un lien pour le compléter vous a été envoyé par email.',
+                    'verification_entreprise' => true,
+                    'statut_entreprise' => 'a_completer',
+                ], 200);
+            }
+            DossierEntrepriseController::transmettre($e, false);
+        }
+
+        return response()->json([
+            'message' => "Email vérifié. Votre compte est en cours de vérification : vous recevrez un email dès qu'il sera validé (sous 48 h).",
+            'verification_entreprise' => true,
+            'statut_entreprise' => $e->fresh()->statut,
+        ], 200);
     }
 }

@@ -146,6 +146,7 @@ public function validerentreprise($id)
 
     // ✅ Mise à jour du statut
     $entreprise->update(['statut' => 'valider', 'decide_par' => Auth::id(), 'decide_le' => now(), 'motif_decision' => null]);
+    \App\Services\LienDossier::supprimer($entreprise); // lien de complément éventuel : plus utile
     $entreprise->tracer('validee');
 
     // Email à l'entreprise avec le lien de connexion de l'espace professionnel
@@ -193,6 +194,7 @@ public function refuserentreprise(Request $request, $id)
     // Mise à jour du statut (décision tracée)
     $entreprise->update(['statut' => 'annuler', 'decide_par' => Auth::id(), 'decide_le' => now(),
                          'motif_decision' => $donnees['motif'] ?? null]);
+    \App\Services\LienDossier::supprimer($entreprise);
     $entreprise->tracer('refusee', $donnees['motif'] ?? null);
 
     $emailEnvoye = NotificationEntreprise::envoyer($entreprise, 'annuler', $donnees['motif'] ?? null);

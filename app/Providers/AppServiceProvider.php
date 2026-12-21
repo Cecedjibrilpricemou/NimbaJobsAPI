@@ -64,6 +64,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('inscription', fn (Request $request) =>
             Limit::perMinute(10)->by('inscription:' . $request->ip()));
 
+        // Lien personnel « compléter mon dossier » (entreprise sans connexion) : compteur à part
+        RateLimiter::for('dossier-lien', fn (Request $request) =>
+            Limit::perMinute(30)->by('dossier-lien:' . $request->ip()));
+
         // Point 15 : avis (dépôt, réponse) — compteur propre à chaque action et à chaque compte,
         // indépendant des autres routes limitées
         // Point 18 : tableau de bord d'impact (calcul coûteux, mis en cache) — 30 / minute par compte

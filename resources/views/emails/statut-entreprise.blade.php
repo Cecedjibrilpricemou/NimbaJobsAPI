@@ -33,6 +33,7 @@
             <p style="margin:0 0 22px;text-align:center;">
               <a href="{{ $lienConnexion }}" style="display:inline-block;padding:14px 28px;border-radius:12px;background:#073341;color:#f5fdff;font-weight:bold;text-decoration:none;">Compléter mon dossier</a>
             </p>
+            <p style="margin:0;font-size:13px;color:#8797a7;">Ce lien personnel est valable 7 jours. Ne le transférez pas.</p>
           @elseif ($statut === 'annuler')
             <p style="margin:0 0 14px;font-size:19px;font-weight:bold;color:#141822;">Votre demande n'a pas été retenue</p>
             <p style="margin:0 0 16px;">Après vérification, nous ne pouvons pas activer votre compte entreprise pour le moment.</p>
@@ -41,17 +42,16 @@
                 <strong style="display:block;font-size:13px;color:#9b1c2a;margin-bottom:4px;">Motif</strong>{{ $motif }}
               </div>
             @endif
-            <p style="margin:0 0 16px;">Vous pouvez corriger votre dossier et le soumettre à nouveau depuis votre espace professionnel.</p>
-            <p style="margin:0;text-align:center;"><a href="{{ $lienConnexion }}" style="color:#073341;font-weight:bold;">Accéder à mon dossier</a></p>
+            <p style="margin:0;">Si vous pensez qu'il s'agit d'une erreur, répondez à cet email.</p>
           @else
             <p style="margin:0 0 14px;font-size:19px;font-weight:bold;color:#141822;">Dossier bien reçu</p>
-            <p style="margin:0 0 16px;">Merci : votre dossier est complet. Pour garantir des offres fiables aux candidats, notre équipe vérifie chaque entreprise (RCCM, NIF, responsable) avant d'activer son compte.</p>
+            <p style="margin:0 0 16px;">Merci : votre dossier est complet. Pour garantir des offres fiables aux candidats, notre équipe vérifie chaque entreprise avant d'activer son compte, <strong>sous 48 h</strong>.</p>
             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;font-size:14px;">
               <tr><td style="padding:4px 10px 4px 0;color:#3d9a2b;">&#10003;</td><td>Dossier et pièces reçus</td></tr>
               <tr><td style="padding:4px 10px 4px 0;color:#e4ab00;">&#9679;</td><td><strong>Vérification en cours</strong></td></tr>
               <tr><td style="padding:4px 10px 4px 0;color:#b8c4cc;">&#9675;</td><td>Activation : vous recevrez un email avec votre lien de connexion</td></tr>
             </table>
-            <p style="margin:0;">Aucune action n'est nécessaire de votre part pour l'instant.</p>
+            <p style="margin:0;">Vous ne pouvez pas encore vous connecter : aucune action n'est nécessaire de votre part pour l'instant.</p>
           @endif
         </td></tr>
         <tr><td style="padding:16px 28px;background:#f5fdff;font-size:12px;color:#8797a7;">
