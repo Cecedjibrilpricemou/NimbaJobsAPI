@@ -266,7 +266,7 @@ class ConfianceTest extends TestCase
         ])->assertOk();
 
         $this->assertSame(Offre::MODERATION_RETIREE, $offre->fresh()->moderation);
-        $this->assertSame('annuler', $offre->entreprise->fresh()->statut);
+        $this->assertSame('bloque', $offre->entreprise->fresh()->statut);
         $this->getJson("/api/public/offres/{$autre->id}")->assertNotFound();
         $this->assertSame([], $this->getJson('/api/offre')->json());
     }

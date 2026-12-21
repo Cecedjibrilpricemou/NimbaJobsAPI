@@ -767,6 +767,29 @@ console.log('--- Emploi (confirmation d\'embauche) et freelance (fiche de missio
   const tous = ['stage', 'emploi', 'mission'].every((n) => natures.has(n));
   tous ? ok++ : ko++; console.log(`${tous ? '✅' : '❌'} Le candidat voit ses dossiers des trois natures`);
 
+  // ---------- Lot A2 : revenir sur une acceptation
+  console.log('--- Annuler une acceptation (motif obligatoire, dossier clos, email au candidat)');
+  {
+    const o = await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `Stage annulé ${t}`, description: 'Description stage annulé',
+      duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin, type: 'stage' } });
+    const c = await callForm('/postuler', tEtu, { offre_id: String(o.body.offre?.id), lettre_motivation: lettre, cv: pdf() });
+    const cid = c.body.candidature?.id;
+    adminDeTestArgs(['entretien-passe', String(cid)]);
+    const acc = check('Accepter après l\'entretien', await call('PUT', `/candidature/${cid}/statut`, { token: tEnt, body: { status: 'acceptee' } }), 200);
+    const route = `/candidature/${cid}/annuler-acceptation`;
+    check('Annuler l\'acceptation sans motif -> refusé', await call('POST', route, { token: tEnt, body: {} }), 422);
+    check('Candidature acceptée : « Refuser » renvoie vers l\'annulation', await call('PUT', `/candidature/${cid}/statut`, { token: tEnt, body: { status: 'refusee' } }), 422);
+    check('Candidat -> annuler l\'acceptation refusé', await call('POST', route, { token: tEtu, body: { motif: 'Je ne suis plus disponible.' } }), 403);
+    const ann = check('Entreprise -> annuler l\'acceptation (motif)', await call('POST', route, { token: tEnt, body: { motif: 'Le poste a été supprimé après une réorganisation.' } }), 200);
+    const dossierAnnule = (await call('GET', `/stages/${acc.body?.stage_id}`, { token: tEtu })).body;
+    const clos = ann.body?.candidature?.status === 'annulee' && dossierAnnule?.statut === 'annule';
+    clos ? ok++ : ko++; console.log(`${clos ? '✅' : '❌'} Candidature « acceptation annulée » et dossier de stage clos`);
+    const vues = await call('GET', '/mes-candidatures', { token: tEtu });
+    const motifCandidat = JSON.stringify(vues.body).includes('réorganisation');
+    motifCandidat ? ok++ : ko++; console.log(`${motifCandidat ? '✅' : '❌'} Le candidat voit le motif de l'annulation`);
+    check('Acceptation annulée : décision définitive', await call('PUT', `/candidature/${cid}/statut`, { token: tEnt, body: { status: 'acceptee' } }), 422);
+  }
+
   // ---------- Point 15 : avis sur l'entreprise (dossier d'emploi terminé)
   console.log('--- Avis des candidats sur les entreprises (modération, réponse, page publique)');
   const avisBon = { note: 4, criteres: { encadrement: 5, apprentissage: 4, ambiance: 4, engagements: 3 },
@@ -898,10 +921,28 @@ check('Offre : pays inconnu, mode inconnu, salaire sans devise -> refusée', awa
 const publiques = await call('GET', '/offre');
 const visible = (publiques.body ?? []).some((o) => o.id === tt.id);
 visible ? ok++ : ko++; console.log(`${visible ? '✅' : '❌'} Offre visible tant que l'entreprise est validée`);
-check('Admin -> suspendre l\'entreprise', await call('PUT', `/refuserentreprise/${userEnt?.id}`, { token: tAdm, body: { motif: 'Test de suspension' } }), 200);
-const apresRefus = await call('GET', '/offre');
-const cachee = !(apresRefus.body ?? []).some((o) => o.entreprise_id === tt.entreprise_id);
-cachee ? ok++ : ko++; console.log(`${cachee ? '✅' : '❌'} Offres d'une entreprise suspendue retirées de la liste publique`);
+console.log('--- Bloquer / débloquer une entreprise (admin)');
+check('Admin -> « Refuser » une entreprise validée renvoie vers « Bloquer »', await call('PUT', `/refuserentreprise/${userEnt?.id}`, { token: tAdm, body: { motif: 'Test' } }), 422);
+check('Admin -> bloquer sans motif refusé', await call('PUT', `/admin/entreprises/${userEnt?.id}/bloquer`, { token: tAdm, body: {} }), 422);
+check('Entreprise -> bloquer un compte refusé', await call('PUT', `/admin/entreprises/${userEnt?.id}/bloquer`, { token: tEnt, body: { motif: 'Test de blocage interdit.' } }), 403);
+check('Admin -> bloquer l\'entreprise (motif)', await call('PUT', `/admin/entreprises/${userEnt?.id}/bloquer`, { token: tAdm, body: { motif: 'Test de blocage : offres à vérifier.' } }), 200);
+const apresBlocage = await call('GET', '/offre');
+const cachee = !(apresBlocage.body ?? []).some((o) => o.entreprise_id === tt.entreprise_id);
+cachee ? ok++ : ko++; console.log(`${cachee ? '✅' : '❌'} Offres d'une entreprise bloquée retirées de la liste publique`);
+const coupee = check('Entreprise bloquée : session ouverte coupée', await call('GET', '/entreprise/me/offres', { token: tEnt }), 403);
+const coupeeOk = coupee.body?.statut_entreprise === 'bloque';
+coupeeOk ? ok++ : ko++; console.log(`${coupeeOk ? '✅' : '❌'} Le site reçoit le statut « bloque » pour fermer la session`);
+remettreLimites();
+// Mot de passe changé plus haut (« Mot de passe oublié ») : on se connecte avec le nouveau
+const refusBloque = check('Entreprise bloquée : connexion refusée', await call('POST', '/login', { body: { email: ent.email, password: nouveau, espace: 'pro' } }), 403);
+const motifVu = refusBloque.body?.statut_entreprise === 'bloque' && (refusBloque.body?.error ?? '').includes('offres à vérifier');
+motifVu ? ok++ : ko++; console.log(`${motifVu ? '✅' : '❌'} Le motif du blocage est affiché à la connexion`);
+check('Admin -> débloquer l\'entreprise', await call('PUT', `/admin/entreprises/${userEnt?.id}/debloquer`, { token: tAdm }), 200);
+check('Admin -> débloquer une entreprise non bloquée refusé', await call('PUT', `/admin/entreprises/${userEnt?.id}/debloquer`, { token: tAdm }), 422);
+const apresDeblocage = await call('GET', '/offre');
+const revenue = (apresDeblocage.body ?? []).some((o) => o.id === tt.id);
+revenue ? ok++ : ko++; console.log(`${revenue ? '✅' : '❌'} Offres de nouveau visibles après le déblocage`);
+check('Entreprise débloquée : accès rendu', await call('GET', '/entreprise/me/offres', { token: tEnt }), 200);
 
 console.log('--- Suivi des stages (convention, points d\'étape, évaluation, attestation)');
 {

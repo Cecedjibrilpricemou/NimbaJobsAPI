@@ -144,7 +144,7 @@ class SignalementController extends Controller
         $messages = [
             'retablir' => "L'offre est de nouveau en ligne.",
             'retirer' => "L'offre est retirée.",
-            'suspendre' => "L'offre est retirée et l'entreprise suspendue.",
+            'suspendre' => "L'offre est retirée et l'entreprise bloquée (vous pourrez la débloquer).",
         ];
 
         return response()->json(['message' => $messages[$donnees['decision']]]);
