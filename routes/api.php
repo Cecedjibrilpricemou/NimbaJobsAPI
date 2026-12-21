@@ -44,7 +44,7 @@ Route::middleware('throttle:inscription')->group(function () {
 });
 
 // Lien personnel « compléter mon dossier » (entreprise pas encore validée, donc sans connexion)
-Route::middleware(['throttle:30,1', 'dossier.jeton'])->prefix('public/dossier/{jeton}')->where(['jeton' => '[A-Za-z0-9]{40,64}'])->group(function () {
+Route::middleware(['throttle:dossier-lien', 'dossier.jeton'])->prefix('public/dossier/{jeton}')->where(['jeton' => '[A-Za-z0-9]{40,64}'])->group(function () {
     Route::get('/', [DossierEntrepriseController::class, 'show'])->name('public.dossier.show');
     Route::put('/', [DossierEntrepriseController::class, 'update'])->name('public.dossier.update');
     Route::post('soumettre', [DossierEntrepriseController::class, 'soumettre'])->name('public.dossier.soumettre');

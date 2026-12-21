@@ -18,6 +18,8 @@ const API = process.env.API_URL ?? 'http://127.0.0.1:8000/api';
 //     on ne dépend pas du vrai compte administrateur.
 const PHP = process.env.PHP_BIN ?? 'C:\\php85\\php.exe';
 const adminDeTestArgs = (args) => execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('./admin-de-test.php', import.meta.url)), ...args], { encoding: 'utf8' }).trim();
+/** Remet à zéro les compteurs anti-abus (inscriptions, connexions) entre deux parties du test */
+const remettreLimites = () => execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('../artisan', import.meta.url)), 'cache:clear', '-q'], { encoding: 'utf8' });
 const adminDeTest = (action) => execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('./admin-de-test.php', import.meta.url)), action], { encoding: 'utf8' }).trim();
 const [ADMIN_EMAIL, ADMIN_PASSWORD] = adminDeTest('creer').split(' ');
 process.on('exit', () => { try { adminDeTest('supprimer'); } catch { /* déjà supprimé */ } });
@@ -159,7 +161,7 @@ check('Étudiant -> créer une offre refusé', await call('POST', '/offre', { to
 
 console.log('--- Entreprise : inscription KYC (pièces jointes, pas de connexion avant validation)');
 // Limite de 10 inscriptions / minute par IP : les inscriptions candidat ci-dessus l'ont presque atteinte
-execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('../artisan', import.meta.url)), 'cache:clear', '-q'], { encoding: 'utf8' });
+remettreLimites();
 const piecesSarl = { 'documents[rccm]': pdf(), 'documents[nif]': pdf(), 'documents[identite]': pdf() };
 check('Inscription entreprise SARL sans RCCM -> refusée', await callForm('/register/entreprise', null, { ...ent, rccm: '', ...piecesSarl }), 422);
 check('Inscription entreprise sans email du responsable -> refusée', await callForm('/register/entreprise', null, { ...ent, resp_email: '', ...piecesSarl }), 422);
@@ -655,6 +657,7 @@ check('5e code faux -> 410, il faut se reconnecter', await call('POST', '/login/
 check('Bon code après blocage -> 410', await call('POST', '/login/otp/verifier', { body: { challenge: d2.body.challenge, code: dernierCode(etu.email) } }), 410);
 
 console.log('--- Mot de passe oublié');
+remettreLimites(); // les parties précédentes ont beaucoup connecté l'entreprise de test
 check('Email invalide -> 422', await call('POST', '/mot-de-passe/oublie', { body: { email: 'pas-un-email' } }), 422);
 const inconnu = check('Email inconnu -> même réponse 202 (anti-énumération)', await call('POST', '/mot-de-passe/oublie', { body: { email: `inconnu.${t}@test.gn` } }), 202);
 check('Code pour un email inconnu -> 422 (rien ne fuit)', await call('POST', '/mot-de-passe/verifier', { body: { challenge: inconnu.body.challenge, code: '123456' } }), 422);
