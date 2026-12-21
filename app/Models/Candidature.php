@@ -31,6 +31,7 @@ class Candidature extends Model
         'offre_id',
         'status',
         'lettre_motivation',
+        'lettre_fichier', // lettre jointe en PDF (storage/app/private/lettres), à la place ou en plus du texte
         'cv', // chemin du PDF dans storage/app/private/cvs (ou ancien texte)
         'message_entreprise', // message de l'entreprise au candidat (motif, consignes...)
         'date_entretien',
@@ -43,8 +44,25 @@ class Candidature extends Model
         return ['date_entretien' => 'datetime', 'vue_le' => 'datetime'];
     }
 
-    /** Champ calculé ajouté au JSON : le CV est-il un vrai fichier PDF ? */
-    protected $appends = ['cv_est_fichier'];
+    /** Champs calculés ajoutés au JSON : le CV est-il un vrai fichier PDF ? une lettre est-elle jointe ? */
+    protected $appends = ['cv_est_fichier', 'a_lettre_fichier'];
+
+    /** Le chemin du fichier n'est jamais renvoyé : la lettre se télécharge par sa route protégée */
+    protected $hidden = ['lettre_fichier'];
+
+    public function getALettreFichierAttribute(): bool
+    {
+        return !empty($this->attributes['lettre_fichier'] ?? null);
+    }
+
+    /**
+     * Pas d'acceptation sans entretien : un entretien doit avoir été programmé
+     * et son heure doit être passée.
+     */
+    public function entretienPasse(): bool
+    {
+        return $this->date_entretien !== null && $this->date_entretien->lte(now());
+    }
 
     public function offre(): BelongsTo
     {
@@ -74,6 +92,9 @@ class Candidature extends Model
         foreach ($candidatures as $candidature) {
             if ($candidature->cv_est_fichier) {
                 Storage::disk('local')->delete($candidature->cv);
+            }
+            if ($candidature->getAttributes()['lettre_fichier'] ?? null) {
+                Storage::disk('local')->delete($candidature->getAttributes()['lettre_fichier']);
             }
         }
     }

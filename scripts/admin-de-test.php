@@ -3,6 +3,7 @@
  * Admin JETABLE pour les tests de bout en bout (scripts/test-api.mjs).
  *   php scripts/admin-de-test.php creer     -> crée le compte, affiche "email mot_de_passe"
  *   php scripts/admin-de-test.php supprimer -> supprime le compte et les comptes *@test.gn restants
+ *   php scripts/admin-de-test.php entretien-passe <id> -> entretien d'une candidature de test placé 1 h dans le passé
  * Les tests ne dépendent ainsi plus du vrai compte administrateur.
  * Refusé en production.
  */
@@ -30,6 +31,12 @@ if ($action === 'creer') {
     // Lien de désinscription des alertes d'un compte de test (tests de bout en bout)
     $u = User::where('email', $argv[2] ?? '')->where('email', 'like', '%@test.gn')->firstOrFail();
     echo App\Services\AlertesOffres::lienDesinscription($u->id);
+} elseif ($action === 'entretien-passe') {
+    // Pas d'acceptation sans entretien : simule un entretien déjà tenu (candidature d'un compte de test)
+    $c = App\Models\Candidature::whereKey((int) ($argv[2] ?? 0))
+        ->whereHas('user', fn ($q) => $q->where('email', 'like', '%@test.gn'))->firstOrFail();
+    $c->update(['status' => 'entretien', 'date_entretien' => now()->subHour(), 'lieu_entretien' => $c->lieu_entretien ?? 'Siège']);
+    echo 'ok';
 } else {
     // Pièces KYC des entreprises de test (fichiers privés, hors base)
     User::where('email', 'like', '%@test.gn')->with('entreprise')->get()

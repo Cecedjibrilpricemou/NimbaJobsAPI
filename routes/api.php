@@ -155,6 +155,7 @@ Route::middleware('auth:api')->group(function () {
 
     // Téléchargement du CV (PDF) : étudiant auteur, entreprise de l'offre, admin
     Route::get('candidature/{id}/cv', [CandidatureController::class, 'telechargerCv'])->whereNumber('id')->name('candidatures.cv');
+    Route::get('candidature/{id}/lettre', [CandidatureController::class, 'telechargerLettre'])->whereNumber('id')->name('candidatures.lettre');
 
     // Lot Confiance : signaler une offre (une fois par personne)
     Route::post('offres/{id}/signaler', [\App\Http\Controllers\SignalementController::class, 'signaler'])
