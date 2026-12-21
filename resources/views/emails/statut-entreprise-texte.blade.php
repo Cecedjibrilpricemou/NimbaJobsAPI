@@ -13,13 +13,14 @@ Votre dossier est à compléter avant l'activation de votre compte :
 {{ $motif }}
 @endif
 Compléter mon dossier : {{ $lienConnexion }}
+(Lien personnel, valable 7 jours. Ne le transférez pas.)
 @elseif ($statut === 'annuler')
 Après vérification, votre demande d'inscription n'a pas été retenue.
 @if ($motif)
 Motif : {{ $motif }}
 @endif
-Vous pouvez corriger votre dossier et le soumettre à nouveau : {{ $lienConnexion }}
+Si vous pensez qu'il s'agit d'une erreur, répondez à cet email.
 @else
-Votre dossier est bien reçu. Notre équipe vérifie votre entreprise.
-Vous recevrez un email avec votre lien de connexion dès l'activation du compte.
+Votre dossier est bien reçu. Notre équipe vérifie votre entreprise, sous 48 h.
+Vous ne pouvez pas encore vous connecter : vous recevrez un email dès l'activation du compte.
 @endif

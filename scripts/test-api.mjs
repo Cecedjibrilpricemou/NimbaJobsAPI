@@ -47,11 +47,12 @@ async function callForm(path, token, champs) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(champs)) {
     if (v?.blob) fd.append(k, v.blob, v.nom); // fichier
+    else if (typeof v === 'boolean') fd.append(k, v ? '1' : '0'); // booléen (règle « boolean » de Laravel)
     else fd.append(k, String(v));             // champ texte
   }
   const res = await fetch(API + path, {
     method: 'POST',
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: fd,
     signal: AbortSignal.timeout(60000),
   });
@@ -85,6 +86,10 @@ function check(label, res, attendu) {
 const JOURNAL = new URL('../storage/logs/laravel.log', import.meta.url);
 function dernierCode(email) {
   const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[OTP-DEV] ${email} :`));
+  return lignes.at(-1)?.split(':').pop().trim();
+}
+function dernierLien(email) {
+  const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[LIEN-DOSSIER-DEV] ${email} :`));
   return lignes.at(-1)?.split(':').pop().trim();
 }
 function dernierCodeReinit(email) {
@@ -151,41 +156,36 @@ check('Étudiant -> liste des étudiants (admin) refusé', await call('GET', '/e
 check('Étudiant -> lire users/1 (IDOR) refusé', await call('GET', '/users/1', { token: tEtu }), 403);
 check('Étudiant -> créer une offre refusé', await call('POST', '/offre', { token: tEtu, body: {} }), 403);
 
-console.log('--- Entreprise : inscription KYC');
-check('Inscription entreprise SARL sans RCCM -> refusée', await call('POST', '/register/entreprise', { body: { ...ent, rccm: '' } }), 422);
-check('Inscription entreprise sans email du responsable -> refusée', await call('POST', '/register/entreprise', { body: { ...ent, resp_email: '' } }), 422);
-const regEnt = check('Inscription entreprise (code envoyé)', await call('POST', '/register/entreprise', { body: ent }), 201);
-if (!regEnt.body?.access_token && regEnt.body?.challenge) { ok++; console.log('✅ Aucun jeton avant vérification de l\'email'); }
+console.log('--- Entreprise : inscription KYC (pièces jointes, pas de connexion avant validation)');
+// Limite de 10 inscriptions / minute par IP : les inscriptions candidat ci-dessus l'ont presque atteinte
+execFileSync(PHP, ['-d', 'error_reporting=24575', fileURLToPath(new URL('../artisan', import.meta.url)), 'cache:clear', '-q'], { encoding: 'utf8' });
+const piecesSarl = { 'documents[rccm]': pdf(), 'documents[nif]': pdf(), 'documents[identite]': pdf() };
+check('Inscription entreprise SARL sans RCCM -> refusée', await callForm('/register/entreprise', null, { ...ent, rccm: '', ...piecesSarl }), 422);
+check('Inscription entreprise sans email du responsable -> refusée', await callForm('/register/entreprise', null, { ...ent, resp_email: '', ...piecesSarl }), 422);
+check('Inscription entreprise sans pièces -> refusée', await callForm('/register/entreprise', null, ent), 422);
+const sansIdentite = check('Inscription sans la pièce d\'identité -> refusée', await callForm('/register/entreprise', null, { ...ent, 'documents[rccm]': pdf(), 'documents[nif]': pdf() }), 422);
+const msgIdentite = JSON.stringify(sansIdentite.body).includes('Pièce obligatoire');
+msgIdentite ? ok++ : ko++; console.log(`${msgIdentite ? '✅' : '❌'} Message clair sur la pièce manquante`);
+check('Inscription avec un fichier texte -> refusée', await callForm('/register/entreprise', null, { ...ent, ...piecesSarl, 'documents[nif]': texte() }), 422);
+const regEnt = check('Inscription entreprise avec ses pièces (code envoyé)', await callForm('/register/entreprise', null, { ...ent, ...piecesSarl }), 201);
+if (!regEnt.body?.access_token && regEnt.body?.challenge) { ok++; console.log('✅ Aucun jeton à l\'inscription'); }
 else { ko++; console.log('❌', JSON.stringify(regEnt.body).slice(0, 200)); }
-check('Inscription avec le même RCCM -> refusée', await call('POST', '/register/entreprise', { body: { ...ent, email: `autre.${t}@test.gn`, contact: '+224 699999999', nif: 'NIFAUTRE1' } }), 422);
+check('Inscription avec le même RCCM -> refusée', await callForm('/register/entreprise', null, { ...ent, email: `autre.${t}@test.gn`, contact: '+224 699999999', nif: 'NIFAUTRE1', ...piecesSarl }), 422);
 const verifEnt = check('Vérification de l\'email entreprise (code)', await call('POST', '/login/otp/verifier', {
   body: { challenge: regEnt.body?.challenge, code: dernierCode(ent.email) } }), 200);
-const tBrouillon = verifEnt.body.access_token;
-if (verifEnt.body?.statut_entreprise === 'brouillon') { ok++; console.log('✅ Compte en brouillon après vérification'); } else { ko++; console.log('❌ statut =', verifEnt.body?.statut_entreprise); }
-check('Entreprise non validée -> publier une offre refusé', await call('POST', '/offre', { token: tBrouillon, body: {} }), 403);
-check('Entreprise non validée -> ses offres refusé', await call('GET', '/entreprise/me/offres', { token: tBrouillon }), 403);
-
-console.log('--- Entreprise : dossier KYC');
-const dossier = check('Lire mon dossier', await call('GET', '/pro/dossier', { token: tBrouillon }), 200);
-const obligatoires = (dossier.body.pieces ?? []).filter((p) => p.obligatoire).map((p) => p.type).sort().join(',');
-obligatoires === 'identite,nif,rccm' ? ok++ : ko++; console.log(`${obligatoires === 'identite,nif,rccm' ? '✅' : '❌'} Pièces obligatoires SARL : ${obligatoires}`);
-check('Soumettre sans pièces -> refusé', await call('POST', '/pro/dossier/soumettre', { token: tBrouillon }), 422);
-check('Déposer un fichier texte -> refusé', await callForm('/pro/dossier/documents/rccm', tBrouillon, { fichier: texte() }), 422);
-check('Déposer une pièce de type inconnu -> 404', await callForm('/pro/dossier/documents/inconnu', tBrouillon, { fichier: pdf() }), 404);
-for (const type of ['rccm', 'nif', 'identite']) {
-  check(`Déposer la pièce ${type}`, await callForm(`/pro/dossier/documents/${type}`, tBrouillon, { fichier: pdf() }), 201);
-}
-check('Télécharger ma pièce', await call('GET', '/pro/dossier/documents/rccm', { token: tBrouillon }), 200);
-check('Modifier mes informations', await call('PUT', '/pro/dossier', { token: tBrouillon, body: { site_web: 'https://exemple.gn' } }), 200);
-const paysOk = dossier.body?.entreprise?.pays === 'Guinée';
-paysOk ? ok++ : ko++; console.log(`${paysOk ? '✅' : '❌'} Pays du siège enregistré dans le dossier KYC`);
-check('Dossier : pays inconnu refusé', await call('PUT', '/pro/dossier', { token: tBrouillon, body: { pays: 'Atlantide' } }), 422);
-check('Dossier : changer de pays', await call('PUT', '/pro/dossier', { token: tBrouillon, body: { pays: 'Sénégal' } }), 200);
-check('Dossier : revenir en Guinée', await call('PUT', '/pro/dossier', { token: tBrouillon, body: { pays: 'Guinée' } }), 200);
-const soumis = check('Soumettre le dossier', await call('POST', '/pro/dossier/soumettre', { token: tBrouillon }), 200);
-if (soumis.body?.dossier?.entreprise?.statut === 'en_cours') { ok++; console.log('✅ Dossier en cours d\'examen'); } else { ko++; console.log('❌', JSON.stringify(soumis.body).slice(0, 200)); }
-check('Modifier une pièce après soumission -> refusé', await callForm('/pro/dossier/documents/nif', tBrouillon, { fichier: pdf() }), 409);
+const transmis = !verifEnt.body?.access_token && verifEnt.body?.verification_entreprise === true && verifEnt.body?.statut_entreprise === 'en_cours';
+transmis ? ok++ : ko++; console.log(`${transmis ? '✅' : '❌'} Email vérifié : dossier transmis à l'admin, aucun jeton`, transmis ? '' : JSON.stringify(verifEnt.body).slice(0, 200));
+const refusEnCours = check('Connexion avant validation -> refusée', await call('POST', '/login', { body: { ...ent, espace: 'pro' } }), 403);
+const msgEnCours = String(refusEnCours.body?.error ?? '').includes('en cours de vérification') && !refusEnCours.body?.challenge;
+msgEnCours ? ok++ : ko++; console.log(`${msgEnCours ? '✅' : '❌'} Message « en cours de vérification », aucun code envoyé`);
 check('Étudiant -> /pro/dossier refusé', await call('GET', '/pro/dossier', { token: tEtu }), 403);
+
+console.log('--- Entreprise : activité informelle');
+const info = { ...ent, email: `atelier.${t}@test.gn`, nom_entreprise: `Atelier Couture ${t}`, forme_juridique: 'informel', rccm: '', nif: '',
+  contact: `+224 65${String(t).slice(-7)}`, resp_email: `atelier.resp.${t}@test.gn` };
+check('Activité informelle sans photo de l\'atelier -> refusée', await callForm('/register/entreprise', null, { ...info, 'documents[identite]': pdf() }), 422);
+const regInfo = check('Activité informelle : sans RCCM ni NIF, avec identité et photo de l\'atelier', await callForm('/register/entreprise', null, {
+  ...info, 'documents[identite]': pdf(), 'documents[atelier]': pdf() }), 201);
 
 console.log('--- Admin : examen KYC');
 const logAdm = await connecter('Connexion admin (back-office)', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, espace: 'admin' });
@@ -196,16 +196,41 @@ check('Accepter les conditions', await call('POST', '/compte/conditions', { toke
 const tAdm = logAdm.body.access_token;
 const liste = check('Admin -> liste des entreprises', await call('GET', '/entrepriseliste', { token: tAdm }), 200);
 const userEnt = liste.body.liste_des_entreprises?.find((u) => u.email === ent.email);
+const userInfo = liste.body.liste_des_entreprises?.find((u) => u.email === info.email);
 check('Étudiant -> dossier KYC admin refusé', await call('GET', `/admin/entreprises/${userEnt?.id}/dossier`, { token: tEtu }), 403);
-check('Admin -> dossier KYC', await call('GET', `/admin/entreprises/${userEnt?.id}/dossier`, { token: tAdm }), 200);
+const dossierAdm = check('Admin -> dossier KYC', await call('GET', `/admin/entreprises/${userEnt?.id}/dossier`, { token: tAdm }), 200);
+const obligatoires = (dossierAdm.body.pieces ?? []).filter((p) => p.obligatoire && p.document).map((p) => p.type).sort().join(',');
+obligatoires === 'identite,nif,rccm' ? ok++ : ko++; console.log(`${obligatoires === 'identite,nif,rccm' ? '✅' : '❌'} Pièces SARL reçues avec l'inscription : ${obligatoires}`);
+const paysOk = dossierAdm.body?.entreprise?.pays === 'Guinée';
+paysOk ? ok++ : ko++; console.log(`${paysOk ? '✅' : '❌'} Pays du siège enregistré dans le dossier KYC`);
+const dossierInfo = await call('GET', `/admin/entreprises/${userInfo?.id}/dossier`, { token: tAdm });
+const piecesInfo = (dossierInfo.body.pieces ?? []).filter((p) => p.obligatoire).map((p) => p.type).sort().join(',');
+piecesInfo === 'atelier,identite' ? ok++ : ko++; console.log(`${piecesInfo === 'atelier,identite' ? '✅' : '❌'} Pièces d'une activité informelle : ${piecesInfo}`);
 check('Admin -> ouvrir une pièce', await call('GET', `/admin/entreprises/${userEnt?.id}/documents/nif`, { token: tAdm }), 200);
 check('Admin -> valider avant vérification des pièces -> refusé', await call('PUT', `/validerentreprise/${userEnt?.id}`, { token: tAdm }), 422);
 check('Admin -> « non conforme » sans commentaire -> refusé', await call('PUT', `/admin/entreprises/${userEnt?.id}/documents/nif`, { token: tAdm, body: { statut: 'non_conforme' } }), 422);
 check('Admin -> NIF « non conforme »', await call('PUT', `/admin/entreprises/${userEnt?.id}/documents/nif`, { token: tAdm, body: { statut: 'non_conforme', commentaire: 'Document illisible' } }), 200);
 const compl = check('Admin -> demander des compléments', await call('POST', `/admin/entreprises/${userEnt?.id}/completer`, { token: tAdm, body: { message: 'Merci de renvoyer un NIF lisible.' } }), 200);
 if (compl.body?.email_envoye === true) { ok++; console.log('✅ Email « dossier à compléter » envoyé'); } else { ko++; console.log('❌', JSON.stringify(compl.body).slice(0, 200)); }
-check('Entreprise -> renvoyer le NIF', await callForm('/pro/dossier/documents/nif', tBrouillon, { fichier: pdf() }), 201);
-check('Entreprise -> soumettre à nouveau', await call('POST', '/pro/dossier/soumettre', { token: tBrouillon }), 200);
+
+console.log('--- Entreprise : compléter son dossier avec le lien reçu par email');
+const lienDossier = dernierLien(ent.email);
+lienDossier ? ok++ : ko++; console.log(`${lienDossier ? '✅' : '❌'} Lien personnel envoyé par email`);
+const refusCompl = check('Connexion pendant les compléments -> refusée', await call('POST', '/login', { body: { ...ent, espace: 'pro' } }), 403);
+const msgCompl = String(refusCompl.body?.error ?? '').includes('à compléter');
+msgCompl ? ok++ : ko++; console.log(`${msgCompl ? '✅' : '❌'} Message « dossier à compléter »`);
+check('Lien inconnu -> 410', await call('GET', `/public/dossier/${'a'.repeat(48)}`), 410);
+const dossierLien = check('Ouvrir son dossier avec le lien', await call('GET', `/public/dossier/${lienDossier}`), 200);
+dossierLien.body?.entreprise?.statut === 'a_completer' ? ok++ : ko++; console.log(`${dossierLien.body?.entreprise?.statut === 'a_completer' ? '✅' : '❌'} Dossier « à compléter » ouvert sans connexion`);
+const sansSecret = !JSON.stringify(dossierLien.body).includes('lien_dossier');
+sansSecret ? ok++ : ko++; console.log(`${sansSecret ? '✅' : '❌'} L'empreinte du lien n'est jamais renvoyée`);
+check('Lien : modifier ses informations', await call('PUT', `/public/dossier/${lienDossier}`, { body: { site_web: 'https://exemple.gn' } }), 200);
+check('Lien : pays inconnu refusé', await call('PUT', `/public/dossier/${lienDossier}`, { body: { pays: 'Atlantide' } }), 422);
+check('Lien : renvoyer le NIF', await callForm(`/public/dossier/${lienDossier}/documents/nif`, null, { fichier: pdf() }), 201);
+check('Lien : revoir sa pièce', await call('GET', `/public/dossier/${lienDossier}/documents/nif`), 200);
+const renvoi = check('Lien : envoyer le dossier complété', await call('POST', `/public/dossier/${lienDossier}/soumettre`), 200);
+renvoi.body?.dossier?.entreprise?.statut === 'en_cours' ? ok++ : ko++; console.log(`${renvoi.body?.dossier?.entreprise?.statut === 'en_cours' ? '✅' : '❌'} Dossier de nouveau en cours d'examen`);
+check('Lien déjà utilisé -> 410', await call('GET', `/public/dossier/${lienDossier}`), 410);
 for (const type of ['rccm', 'nif', 'identite']) {
   check(`Admin -> pièce ${type} conforme`, await call('PUT', `/admin/entreprises/${userEnt?.id}/documents/${type}`, { token: tAdm, body: { statut: 'conforme' } }), 200);
 }
@@ -216,6 +241,12 @@ const actions = (histo.body.historique ?? []).map((h) => h.action);
 const attendu = ['inscription', 'dossier_soumis', 'complements_demandes', 'dossier_resoumis', 'validee'].every((a) => actions.includes(a));
 attendu ? ok++ : ko++; console.log(`${attendu ? '✅' : '❌'} Historique KYC : ${actions.join(', ')}`);
 check('Admin -> fiche utilisateur', await call('GET', `/users/${userEnt?.id}`, { token: tAdm }), 200);
+
+console.log('--- Entreprise refusée');
+check('Admin -> refuser l\'activité informelle', await call('PUT', `/refuserentreprise/${userInfo?.id}`, { token: tAdm, body: { motif: 'Photo de l\'atelier illisible.' } }), 200);
+const refusAnnule = check('Connexion d\'une entreprise refusée -> refusée', await call('POST', '/login', { body: { ...info, espace: 'pro' } }), 403);
+const msgAnnule = String(refusAnnule.body?.error ?? '').includes('Photo de l\'atelier illisible');
+msgAnnule ? ok++ : ko++; console.log(`${msgAnnule ? '✅' : '❌'} Motif du refus affiché à la connexion`);
 
 console.log('--- Entreprise validée');
 const logEnt = await connecter('Connexion entreprise validée (espace pro)', { ...ent, espace: 'pro' });

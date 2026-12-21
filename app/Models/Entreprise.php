@@ -29,9 +29,13 @@ class Entreprise extends Model
         'decide_par', 'decide_le', 'motif_decision', 'soumis_le',
     ];
 
+    /** Empreinte du lien « compléter mon dossier » : jamais renvoyée par l'API */
+    protected $hidden = ['lien_dossier_hash'];
+
     protected function casts(): array
     {
         return [
+            'lien_dossier_expire_le' => 'datetime',
             'resp_representant_legal' => 'boolean',
             'decide_le' => 'datetime',
             'soumis_le' => 'datetime',

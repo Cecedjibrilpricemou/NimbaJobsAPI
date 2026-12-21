@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Entreprise;
+use App\Services\LienDossier;
 use App\Services\NotificationEntreprise;
 use App\Support\Kyc;
 use Illuminate\Http\Request;
@@ -69,10 +70,11 @@ class KycAdminController extends Controller
         $e->update(['statut' => 'a_completer', 'motif_decision' => $donnees['message'] ?? null,
                     'decide_par' => Auth::id(), 'decide_le' => now()]);
         $e->tracer('complements_demandes', $donnees['message'] ?? null);
-        $envoye = NotificationEntreprise::envoyer($e, 'a_completer', $donnees['message'] ?? null, $aCorriger);
+        // L'entreprise ne peut pas se connecter : elle reçoit un lien personnel (7 jours) vers son dossier
+        $envoye = NotificationEntreprise::envoyer($e, 'a_completer', $donnees['message'] ?? null, $aCorriger, LienDossier::creer($e));
 
         return response()->json([
-            'message' => $envoye ? "Compléments demandés : l'entreprise a reçu la liste par email." : "Compléments demandés, mais l'email n'a pas pu être envoyé.",
+            'message' => $envoye ? "Compléments demandés : l'entreprise a reçu la liste et un lien pour compléter son dossier (valable 7 jours)." : "Compléments demandés, mais l'email n'a pas pu être envoyé.",
             'email_envoye' => $envoye,
         ]);
     }
