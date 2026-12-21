@@ -156,6 +156,10 @@ Route::middleware('auth:api')->group(function () {
     // Téléchargement du CV (PDF) : étudiant auteur, entreprise de l'offre, admin
     Route::get('candidature/{id}/cv', [CandidatureController::class, 'telechargerCv'])->whereNumber('id')->name('candidatures.cv');
 
+    // Lot Confiance : signaler une offre (une fois par personne)
+    Route::post('offres/{id}/signaler', [\App\Http\Controllers\SignalementController::class, 'signaler'])
+        ->whereNumber('id')->middleware('throttle:signalement')->name('offres.signaler');
+
 
     /* ------------------------------------------------------------------
      | 3. ROUTES ÉTUDIANT
@@ -273,5 +277,11 @@ Route::middleware('auth:api')->group(function () {
 
         // Point 18 : tableau de bord d'impact (agrégats uniquement)
         Route::get('admin/impact', \App\Http\Controllers\ImpactController::class)->middleware('throttle:statistiques')->name('admin.impact');
+
+        // Lot Confiance : offres signalées ou en vérification, décisions, signaux d'arnaque
+        Route::get('admin/signalements', [\App\Http\Controllers\SignalementController::class, 'index'])->name('admin.signalements');
+        Route::post('admin/signalements/{id}/decision', [\App\Http\Controllers\SignalementController::class, 'decider'])->whereNumber('id')->name('admin.signalements.decision');
+        Route::get('admin/signaux-arnaque', [\App\Http\Controllers\SignalementController::class, 'signaux'])->name('admin.signaux');
+        Route::put('admin/signaux-arnaque', [\App\Http\Controllers\SignalementController::class, 'enregistrerSignaux'])->name('admin.signaux.update');
     });
 });

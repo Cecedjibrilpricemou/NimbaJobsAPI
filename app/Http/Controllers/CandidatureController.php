@@ -131,7 +131,13 @@ class CandidatureController extends Controller
             'cv.max'                => 'Le CV ne doit pas dépasser 2 Mo.',
         ]);
 
-        $offre = Offre::find($validated['offre_id']);
+        $offre = Offre::with('entreprise')->find($validated['offre_id']);
+
+        // Lot Confiance : pas de candidature sur une offre cachée (en vérification,
+        // retirée, ou entreprise non validée)
+        if (!$offre->estVisible()) {
+            return response()->json(['message' => "Cette offre n'existe pas ou n'est plus disponible."], 404);
+        }
 
         // Nouvelle règle : impossible de postuler à une offre expirée
         if ($offre->estExpiree()) {
@@ -173,6 +179,9 @@ class CandidatureController extends Controller
             Storage::disk(self::DISQUE_CV)->delete($cv);
             return response()->json(['message' => 'Vous avez déjà postulé à cette offre.'], 409);
         }
+
+        // Lot Confiance : email de confirmation, avec la règle d'or
+        \App\Services\Moderation::confirmerCandidature($user, $offre);
 
         return response()->json([
             'message'     => 'Candidature soumise avec succès.',

@@ -42,13 +42,65 @@ class Offre extends Model
     public static function preparerSelonType(array $donnees, string $type): array
     {
         if ($type !== 'bourse') {
-            return [...$donnees, 'couverture' => null];
+            $donnees = [...$donnees, 'couverture' => null];
+
+            // Lot Confiance : sans montant, ni salaire, ni fourchette, ni devise, ni période
+            if (array_key_exists('remuneration', $donnees)) {
+                $donnees = $donnees['remuneration'] === 'montant'
+                    ? [...$donnees, 'salaire_max' => $donnees['salaire_max'] ?? null]
+                    : [...$donnees, 'salaire' => null, 'salaire_max' => null, 'devise' => null, 'salaire_periode' => null];
+            }
+
+            return $donnees;
         }
 
         $couverture = array_values(array_unique($donnees['couverture'] ?? []));
 
-        return [...$donnees, 'salaire' => null, 'devise' => null, 'mode_travail' => 'sur_site', 'couverture' => $couverture ?: null];
+        return [...$donnees, 'salaire' => null, 'salaire_max' => null, 'salaire_periode' => null, 'remuneration' => null,
+                'devise' => null, 'mode_travail' => 'sur_site', 'couverture' => $couverture ?: null];
     }
+
+    /** Lot Confiance : rémunération affichée (montant, à négocier, non rémunéré pour un stage) */
+    public const REMUNERATIONS = ['montant', 'a_negocier', 'non_remunere'];
+
+    /** Période du montant */
+    public const PERIODES = ['mois', 'jour', 'mission'];
+
+    /** État de vérification de l'offre */
+    public const MODERATION_PUBLIEE = 'publiee';
+    public const MODERATION_EN_VERIFICATION = 'en_verification';
+    public const MODERATION_RETIREE = 'retiree';
+
+    /**
+     * Rémunération obligatoire (sauf bourse) : un montant ou une fourchette avec
+     * devise et période, ou « à négocier » ; un stage peut aussi être « non rémunéré ».
+     */
+    public static function reglesRemuneration(string $type): array
+    {
+        if ($type === 'bourse') {
+            return [];
+        }
+
+        $choix = $type === 'stage' ? self::REMUNERATIONS : ['montant', 'a_negocier'];
+
+        return [
+            'remuneration' => ['required', \Illuminate\Validation\Rule::in($choix)],
+            'salaire' => ['required_if:remuneration,montant', 'nullable', 'numeric', 'min:0', 'max:9999999999'],
+            'salaire_max' => ['nullable', 'numeric', 'max:9999999999', 'gte:salaire'],
+            'salaire_periode' => ['required_if:remuneration,montant', 'nullable', \Illuminate\Validation\Rule::in(self::PERIODES)],
+            'devise' => ['required_if:remuneration,montant', 'nullable', \Illuminate\Validation\Rule::in(self::DEVISES)],
+        ];
+    }
+
+    /** Messages d'erreur de la rémunération */
+    public const MESSAGES_REMUNERATION = [
+        'remuneration.required' => 'Indiquez la rémunération : un montant ou « à négocier ».',
+        'remuneration.in' => 'Choix de rémunération non valide pour ce type d\'offre.',
+        'salaire.required_if' => 'Indiquez le montant de la rémunération.',
+        'salaire_max.gte' => 'Le maximum doit être supérieur ou égal au minimum.',
+        'salaire_periode.required_if' => 'Indiquez si le montant est par mois, par jour ou par mission.',
+        'devise.required_if' => 'Choisissez la devise de la rémunération.',
+    ];
 
     /** Messages d'erreur du lien et de l'organisme */
     public const MESSAGES_LIEN = [
@@ -91,9 +143,18 @@ class Offre extends Model
             'mode_travail' => ['required', \Illuminate\Validation\Rule::in(self::MODES)],
             // En télétravail la ville est facultative
             'location' => 'required_unless:mode_travail,teletravail|nullable|string|max:255',
-            'devise' => ['required_with:salaire', 'nullable', \Illuminate\Validation\Rule::in(self::DEVISES)],
+            // La devise est contrôlée avec la rémunération (reglesRemuneration)
         ];
     }
+
+    /**
+     * Détails internes de la vérification : visibles de l'admin seulement
+     * (le motif d'une détection ne doit pas apprendre aux fraudeurs quels mots éviter).
+     */
+    protected $hidden = ['moderation_motif', 'signaux_acceptes', 'moderation_decide_par'];
+
+    /** Valeur par défaut aussi en mémoire (sinon null juste après un create) */
+    protected $attributes = ['moderation' => self::MODERATION_PUBLIEE];
 
     protected $fillable = [
         'entreprise_id',
@@ -110,6 +171,9 @@ class Offre extends Model
         'pays',
         'mode_travail',
         'salaire',
+        'remuneration',
+        'salaire_max',
+        'salaire_periode',
         'devise',
         'statut',
         'duree',
@@ -128,7 +192,10 @@ class Offre extends Model
             'date_debut' => 'date:Y-m-d',
             'date_fin'   => 'date:Y-m-d',
             'salaire'    => 'decimal:2',
+            'salaire_max' => 'decimal:2',
             'couverture' => 'array',
+            'signaux_acceptes' => 'array',
+            'moderation_decide_le' => 'datetime',
         ];
     }
 
@@ -142,13 +209,19 @@ class Offre extends Model
         return $this->hasMany(Candidature::class);
     }
 
+    public function signalements(): HasMany
+    {
+        return $this->hasMany(Signalement::class);
+    }
+
     /**
      * Offres visibles du public : celles d'une entreprise validée, et celles
      * publiées par l'admin pour un organisme (sans compte entreprise).
      */
     public function scopeVisibles($query)
     {
-        return $query->where(fn ($q) => $q
+        // Lot Confiance : une offre en vérification ou retirée n'est plus visible
+        return $query->where('moderation', self::MODERATION_PUBLIEE)->where(fn ($q) => $q
             ->whereHas('entreprise', fn ($e) => $e->where('statut', 'valider'))
             ->orWhere(fn ($o) => $o->whereNull('entreprise_id')->whereNotNull('organisme')));
     }
@@ -156,6 +229,10 @@ class Offre extends Model
     /** Même règle que scopeVisibles, pour une offre déjà chargée */
     public function estVisible(): bool
     {
+        if (($this->moderation ?? self::MODERATION_PUBLIEE) !== self::MODERATION_PUBLIEE) {
+            return false;
+        }
+
         return $this->entreprise_id
             ? $this->entreprise?->statut === 'valider'
             : $this->organisme !== null;

@@ -112,7 +112,8 @@ const etu = {
   etablissement: `Université Cheikh Anta Diop ${t}`, faculte: 'Faculté des sciences', filiere: 'Informatique', niveau_etude: 'Master 1',
 };
 // Offres : pays et mode de travail (obligatoires)
-const LIEU = { pays: 'Guinée', mode_travail: 'sur_site' };
+// Lot Confiance : la rémunération est obligatoire (sauf bourse)
+const LIEU = { pays: 'Guinée', mode_travail: 'sur_site', remuneration: 'a_negocier' };
 const ent = {
   email: `entreprise.${t}@test.gn`, password: 'MotDePasse123', cgu: true,
   nom_entreprise: `Entreprise Test ${t}`, contact: `+224 6${String(t).slice(-8)}`,
@@ -411,6 +412,7 @@ console.log('--- Offres recommandées et alertes email');
 const offreReco = check('Offre en informatique au Sénégal', await call('POST', '/offre', { token: tEnt, body: {
   titre: `Stage en génie informatique ${t}`, description: 'Développement web et mobile', duree: '6 mois', pays: 'Sénégal',
   mode_travail: 'sur_site', location: 'Dakar', domaine: 'Informatique', date_debut: today, date_fin: fin, type: 'stage',
+  remuneration: 'non_remunere',
 } }), 201);
 await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `Comptable confirmé ${t}`, description: 'Tenue de la comptabilité',
   duree: 'CDI', location: 'Conakry', domaine: 'Finance', date_debut: today, date_fin: fin, type: 'emploi' } });
@@ -715,7 +717,7 @@ console.log('--- Emploi (confirmation d\'embauche) et freelance (fiche de missio
   vOk ? ok++ : ko++; console.log(`${vOk ? '✅' : '❌'} Vérification publique : certificat de travail (CDI)`);
 
   // ---------- Freelance
-  const mission = await ouvrir('freelance', 'Site vitrine', { salaire: 1500000, devise: 'GNF' });
+  const mission = await ouvrir('freelance', 'Site vitrine', { remuneration: 'montant', salaire: 1500000, devise: 'GNF', salaire_periode: 'mission' });
   const okMission = mission?.nature === 'mission' && mission?.libelles?.document === 'fiche de mission' && 'respect_delais' in (mission?.criteres ?? {});
   okMission ? ok++ : ko++; console.log(`${okMission ? '✅' : '❌'} Freelance accepté -> fiche de mission (grille propre aux missions)`);
   const mid = mission?.id;
@@ -797,10 +799,68 @@ console.log('--- Emploi (confirmation d\'embauche) et freelance (fiche de missio
   repOk ? ok++ : ko++; console.log(`${repOk ? '✅' : '❌'} Réponse de l'entreprise affichée sous l'avis`);
 }
 
+console.log('--- Lot Confiance : rémunération, signalements, détection des arnaques');
+{
+  const corps = { ...LIEU, titre: `Agent commercial ${t}`, description: 'Prospection et suivi des clients.', duree: '12 mois',
+    location: 'Conakry', date_debut: today, date_fin: fin, type: 'emploi' };
+  check('Rémunération manquante -> refusée', await call('POST', '/offre', { token: tEnt, body: { ...corps, remuneration: undefined } }), 422);
+  check('Stage « non rémunéré » réservé aux stages', await call('POST', '/offre', { token: tEnt, body: { ...corps, remuneration: 'non_remunere' } }), 422);
+  check('Fourchette inversée -> refusée', await call('POST', '/offre', { token: tEnt, body: {
+    ...corps, remuneration: 'montant', salaire: 3000000, salaire_max: 1000000, devise: 'GNF', salaire_periode: 'mois' } }), 422);
+  const fourchette = check('Offre avec fourchette de salaire', await call('POST', '/offre', { token: tEnt, body: {
+    ...corps, remuneration: 'montant', salaire: 2000000, salaire_max: 3000000, devise: 'GNF', salaire_periode: 'mois' } }), 201);
+  const f = fourchette.body?.offre ?? {};
+  const fOk = f.remuneration === 'montant' && Number(f.salaire_max) === 3000000 && f.salaire_periode === 'mois' && fourchette.body?.en_verification === false;
+  fOk ? ok++ : ko++; console.log(`${fOk ? '✅' : '❌'} Fourchette, période et publication directe`);
+
+  const suspecte = check('Offre qui demande des frais de dossier', await call('POST', '/offre', { token: tEnt, body: {
+    ...corps, titre: `Caissier ${t}`, description: 'Frais de dossier de 100 000 GNF à payer avant l\'entretien.' } }), 201);
+  const sId = suspecte.body?.offre?.id;
+  const sOk = suspecte.body?.en_verification === true && suspecte.body?.offre?.moderation === 'en_verification' && !('moderation_motif' in (suspecte.body?.offre ?? {}));
+  sOk ? ok++ : ko++; console.log(`${sOk ? '✅' : '❌'} Offre suspecte mise en vérification (motif caché à l'entreprise)`);
+  check('Offre en vérification : page publique introuvable', await call('GET', `/public/offres/${sId}`), 404);
+  check('Offre en vérification : candidature impossible', await callForm('/postuler', tEtu, { offre_id: String(sId), lettre_motivation: 'Je suis très motivé par ce poste de caissier.' }), 404);
+  const aVerifier = check('Admin -> offres à vérifier', await call('GET', '/admin/signalements', { token: tAdm }), 200);
+  const trouvee = (aVerifier.body?.offres ?? []).find((o) => o.id === sId);
+  const tOk = trouvee?.moderation_motif?.includes('frais de dossier');
+  tOk ? ok++ : ko++; console.log(`${tOk ? '✅' : '❌'} L'admin voit le motif de la détection`);
+  check('Entreprise -> page admin des signalements refusée', await call('GET', '/admin/signalements', { token: tEnt }), 403);
+
+  const fId = f.id;
+  check('Signaler sans connexion -> refusé', await call('POST', `/offres/${fId}/signaler`, { body: { motif: 'demande_argent' } }), 401);
+  check('Signaler sa propre offre -> refusé', await call('POST', `/offres/${fId}/signaler`, { token: tEnt, body: { motif: 'demande_argent' } }), 403);
+  check('Signaler : motif « autre » sans précision -> refusé', await call('POST', `/offres/${fId}/signaler`, { token: tEtu, body: { motif: 'autre' } }), 422);
+  check('Étudiant -> signaler une offre', await call('POST', `/offres/${fId}/signaler`, { token: tEtu, body: { motif: 'demande_argent', precision: 'On m\'a demandé de payer.' } }), 201);
+  check('Signaler deux fois -> refusé', await call('POST', `/offres/${fId}/signaler`, { token: tEtu, body: { motif: 'demande_argent' } }), 409);
+  const signalee = (await call('GET', '/admin/signalements', { token: tAdm })).body?.offres?.find((o) => o.id === fId);
+  const enLigne = signalee?.moderation === 'publiee' && signalee?.signalements?.length === 1;
+  enLigne ? ok++ : ko++; console.log(`${enLigne ? '✅' : '❌'} 1 signalement : l'offre reste en ligne et apparaît chez l'admin`);
+
+  check('Étudiant -> décider à la place de l\'admin refusé', await call('POST', `/admin/signalements/${sId}/decision`, { token: tEtu, body: { decision: 'retablir' } }), 403);
+  check('Admin -> décision inconnue refusée', await call('POST', `/admin/signalements/${sId}/decision`, { token: tAdm, body: { decision: 'effacer' } }), 422);
+  check('Admin -> retirer l\'offre suspecte', await call('POST', `/admin/signalements/${sId}/decision`, { token: tAdm, body: { decision: 'retirer' } }), 200);
+  check('Admin -> rétablir l\'offre signalée', await call('POST', `/admin/signalements/${fId}/decision`, { token: tAdm, body: { decision: 'retablir' } }), 200);
+  const traitees = check('Admin -> décisions prises', await call('GET', '/admin/signalements?vue=traitees', { token: tAdm }), 200);
+  const dOk = ['retirer', 'retablir'].every((d) => (traitees.body?.offres ?? []).some((o) => o.moderation_decision === d && [sId, fId].includes(o.id)));
+  dOk ? ok++ : ko++; console.log(`${dOk ? '✅' : '❌'} Les deux décisions apparaissent dans « Traités »`);
+  check('Offre rétablie : de nouveau publique', await call('GET', `/public/offres/${fId}`), 200);
+
+  check('Étudiant -> liste des signaux refusée', await call('GET', '/admin/signaux-arnaque', { token: tEtu }), 403);
+  const signaux = check('Admin -> liste des signaux d\'arnaque', await call('GET', '/admin/signaux-arnaque', { token: tAdm }), 200);
+  const pub = await call('GET', '/parametres');
+  const caches = Array.isArray(signaux.body?.signaux) && !('signaux_arnaque' in (pub.body ?? {}));
+  caches ? ok++ : ko++; console.log(`${caches ? '✅' : '❌'} Les signaux ne sont jamais dans les paramètres publics`);
+  check('Admin -> signal trop court refusé', await call('PUT', '/admin/signaux-arnaque', { token: tAdm, body: { signaux: ['ab'] } }), 422);
+  check('Admin -> enregistrer la liste des signaux', await call('PUT', '/admin/signaux-arnaque', { token: tAdm, body: { signaux: signaux.body?.signaux ?? [] } }), 200);
+
+  check('Supprimer l\'offre suspecte', await call('DELETE', `/offre/${sId}`, { token: tEnt }), 200);
+  check('Supprimer l\'offre à fourchette', await call('DELETE', `/offre/${fId}`, { token: tEnt }), 200);
+}
+
 console.log('--- Offres : pays, télétravail, devise');
 const teletravail = check('Offre en télétravail sans ville', await call('POST', '/offre', { token: tEnt, body: {
   titre: `Développeur à distance ${t}`, description: 'Mission à distance', duree: '6 mois', pays: 'Sénégal', mode_travail: 'teletravail',
-  salaire: 250000, devise: 'XOF', date_debut: today, date_fin: fin, type: 'freelance',
+  remuneration: 'montant', salaire: 250000, devise: 'XOF', salaire_periode: 'mission', date_debut: today, date_fin: fin, type: 'freelance',
 } }), 201);
 const tt = teletravail.body?.offre ?? {};
 const ttOk = tt.mode_travail === 'teletravail' && tt.pays === 'Sénégal' && tt.devise === 'XOF' && !tt.location;
