@@ -1110,7 +1110,7 @@ console.log('--- Petits boulots : publication, vérification, page publique, blo
   const pageP = check('Petit boulot public', await call('GET', `/public/offres/${idPb}`), 200);
   const discret = !!pageP.body?.publie_par?.identite_verifiee && /^\S+ \S\.$/.test(pageP.body?.publie_par?.nom ?? '') && !JSON.stringify(pageP.body).includes(etu.email);
   discret ? ok++ : ko++; console.log(`${discret ? '✅' : '❌'} Page publique : « Identité vérifiée », prénom et initiale, sans email`);
-  check('Postuler à un petit boulot (lot A3.3) -> pas encore ouvert', await call('POST', '/postuler', { token: tEtu, body: { offre_id: idPb, lettre_motivation: 'Je suis disponible samedi matin.' } }), 422);
+  check('Ancien formulaire de candidature -> refusé pour un petit boulot', await call('POST', '/postuler', { token: tEtu, body: { offre_id: idPb, lettre_motivation: 'Je suis disponible samedi matin.' } }), 422);
   check('Modifier sa mission', await call('PUT', `/petits-boulots/${idPb}`, { token: tEtu, body: { ...mission, nombre_personnes: 3 } }), 200);
   check('Entreprise -> modifier le petit boulot d\'un autre refusé', await call('PUT', `/petits-boulots/${idPb}`, { token: tEnt, body: mission }), 404);
   const pubEnt = check('Entreprise validée -> publier un petit boulot sans pièce', await call('POST', '/petits-boulots', { token: tEnt, body: { ...mission, titre: 'Saisie de fiches clients' } }), 201);
@@ -1128,6 +1128,34 @@ console.log('--- Petits boulots : publication, vérification, page publique, blo
   check('Candidat débloqué -> accès rendu', await call('GET', '/petits-boulots/mes', { token: tEtu }), 200);
   check('Petit boulot de nouveau public', await call('GET', `/public/offres/${idPb}`), 200);
   check('Candidat -> retirer sa mission', await call('DELETE', `/petits-boulots/${idPb}`, { token: tEtu }), 200);
+}
+
+console.log('--- Petits boulots : répondre, retenir, numéros, désistement (A3.3)');
+{
+  const dans3j = (h) => { const d = new Date(Date.now() + 3 * 86400000); d.setUTCHours(h, 0, 0, 0); return d.toISOString(); };
+  const pub = check('Entreprise -> publier un petit boulot', await call('POST', '/petits-boulots', { token: tEnt, body: {
+    titre: 'Distribution de prospectus', description: 'Distribuer des prospectus devant le marché de Madina, samedi matin.',
+    categorie: 'evenementiel', pays: 'Guinée', ville: 'Conakry', debut_le: dans3j(8), fin_le: dans3j(12),
+    nombre_personnes: 1, salaire: 50000, devise: 'GNF', salaire_periode: 'mission' } }), 201);
+  const idPb = pub.body?.petit_boulot?.id;
+  check('Répondre sans message -> refusé', await callForm(`/petits-boulots/${idPb}/postuler`, tEtu, { message: 'Court' }), 422);
+  check('Candidat -> répondre (court message, sans CV)', await callForm(`/petits-boulots/${idPb}/postuler`, tEtu,
+    { message: 'Bonjour, je suis disponible samedi matin et je connais bien le quartier.' }), 201);
+  check('Répondre deux fois -> refusé', await callForm(`/petits-boulots/${idPb}/postuler`, tEtu,
+    { message: 'Bonjour, je suis disponible samedi matin et je connais bien le quartier.' }), 409);
+  const liste = check('Entreprise -> lire les réponses', await call('GET', `/petits-boulots/${idPb}/reponses`, { token: tEnt }), 200);
+  const rep = liste.body?.reponses?.[0];
+  const masque = rep && rep.telephone === null && /^\S+ \S\.$/.test(rep.nom ?? '');
+  masque ? ok++ : ko++; console.log(`${masque ? '✅' : '❌'} Avant « Retenir » : prénom et initiale, pas de téléphone`);
+  check('Candidat -> lire les réponses d\'un autre refusé', await call('GET', `/petits-boulots/${idPb}/reponses`, { token: tEtu }), [403, 404]);
+  check('Entreprise -> retenir', await call('PUT', `/petits-boulots/reponses/${rep?.id}/retenir`, { token: tEnt }), 200);
+  const suivi = check('Candidat -> ses candidatures', await call('GET', '/candidature', { token: tEtu }), 200);
+  const contact = (suivi.body ?? []).find((c) => Number(c.offre_id) === idPb)?.contact;
+  contact?.telephone ? ok++ : ko++; console.log(`${contact?.telephone ? '✅' : '❌'} Retenu : le candidat voit le téléphone de contact`);
+  check('Terminer avant le début -> refusé', await call('PUT', `/petits-boulots/reponses/${rep?.id}/terminer`, { token: tEnt }), 422);
+  check('Se désister sans motif -> refusé', await call('PUT', `/petits-boulots/candidatures/${rep?.id}/desister`, { token: tEtu, body: {} }), 422);
+  check('Candidat -> se désister avec un motif', await call('PUT', `/petits-boulots/candidatures/${rep?.id}/desister`, { token: tEtu, body: { motif: 'Je ne suis plus disponible samedi.' } }), 200);
+  check('Entreprise -> retirer la mission', await call('DELETE', `/petits-boulots/${idPb}`, { token: tEnt }), 200);
 }
 
 console.log('--- Données personnelles : export et suppression du compte');

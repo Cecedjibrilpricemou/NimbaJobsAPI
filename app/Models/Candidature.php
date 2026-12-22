@@ -20,10 +20,17 @@ class Candidature extends Model
     public const STATUS_ACCEPTEE   = 'acceptee';
     public const STATUS_REFUSEE    = 'refusee';
     public const STATUS_ANNULEE    = 'annulee';    // acceptation annulée par l'entreprise (motif obligatoire)
+    // Lot A3.3 : petits boulots (pas d'entretien : on retient directement)
+    public const STATUS_RETENUE    = 'retenue';    // retenue pour la mission : les numéros sont partagés
+    public const STATUS_TERMINEE   = 'terminee';   // mission terminée
     public const STATUTS = [
         self::STATUS_EN_ATTENTE, self::STATUS_VUE, self::STATUS_ENTRETIEN,
         self::STATUS_ACCEPTEE, self::STATUS_REFUSEE, self::STATUS_ANNULEE,
+        self::STATUS_RETENUE, self::STATUS_TERMINEE,
     ];
+    /** Lot A3.3 : qui a annulé une personne retenue */
+    public const ANNULEE_PAR_PUBLIEUR = 'publieur';
+    public const ANNULEE_PAR_CANDIDAT = 'candidat';
     /** Statuts où la candidature est encore "en cours" côté candidat */
     public const STATUTS_EN_COURS = [self::STATUS_EN_ATTENTE, self::STATUS_VUE, self::STATUS_ENTRETIEN];
 
@@ -40,11 +47,15 @@ class Candidature extends Model
         'vue_le',
         'annulee_le',       // date de l'annulation de l'acceptation
         'motif_annulation', // motif donné par l'entreprise, envoyé au candidat
+        'retenue_le',  // lot A3.3 : retenue pour un petit boulot
+        'terminee_le', // lot A3.3 : mission terminée
+        'annulee_par', // lot A3.3 : publieur | candidat
     ];
 
     protected function casts(): array
     {
-        return ['date_entretien' => 'datetime', 'vue_le' => 'datetime', 'annulee_le' => 'datetime'];
+        return ['date_entretien' => 'datetime', 'vue_le' => 'datetime', 'annulee_le' => 'datetime',
+                'retenue_le' => 'datetime', 'terminee_le' => 'datetime'];
     }
 
     /** Champs calculés ajoutés au JSON : le CV est-il un vrai fichier PDF ? une lettre est-elle jointe ? */

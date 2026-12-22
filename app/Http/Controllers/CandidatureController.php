@@ -100,12 +100,12 @@ class CandidatureController extends Controller
         $user = Auth::user();
 
         if ($user->role === 'etudiant') {
-            return response()->json(
-                Candidature::with('offre.entreprise:id,nom_entreprise')
+            return response()->json($this->pourCandidat(
+                Candidature::with(['offre.entreprise:id,nom_entreprise,contact,resp_telephone', ...self::AVEC_AUTEUR_OFFRE])
                     ->where('user_id', $user->id)
                     ->latest()
                     ->get()
-            );
+            ));
         }
 
         if ($user->role === 'entreprise') {
@@ -116,7 +116,9 @@ class CandidatureController extends Controller
             // On joint le profil du candidat (nom, filière...) pour que
             // l'entreprise sache QUI a postulé, pas seulement un email.
             $candidatures = Candidature::with(['user:id,email', 'user.profile', 'offre:id,titre,entreprise_id'])
-                ->whereHas('offre', fn ($q) => $q->where('entreprise_id', $user->entreprise->id))
+                // Lot A3.3 : les réponses aux petits boulots se gèrent sur la page « Petits boulots »
+                ->whereHas('offre', fn ($q) => $q->where('entreprise_id', $user->entreprise->id)
+                    ->where('type', '!=', Offre::TYPE_PETIT_BOULOT))
                 ->latest()
                 ->get();
             Profile::masquerPourRecruteur($candidatures); // ni genre ni âge pour le recruteur
@@ -170,9 +172,9 @@ class CandidatureController extends Controller
             return response()->json(['message' => 'Cette offre est expirée, les candidatures sont closes.'], 422);
         }
 
-        // Lot A3.2 : les candidatures aux petits boulots arrivent avec le lot A3.3
+        // Lot A3.3 : un petit boulot a son propre formulaire (court message, CV facultatif)
         if ($offre->estPetitBoulot()) {
-            return response()->json(['message' => 'Les candidatures aux petits boulots ouvrent très bientôt.'], 422);
+            return response()->json(['message' => 'Pour un petit boulot, répondez depuis la page de la mission.'], 422);
         }
 
         // Lot 2 : offre à lien externe (ou d'un organisme sans compte) -> on postule sur son site
@@ -230,12 +232,35 @@ class CandidatureController extends Controller
     public function show()
     {
         // Point 5 : stage_id permet d'ouvrir le dossier de stage depuis la candidature acceptée
-        $candidatures = Candidature::with(['offre.entreprise:id,nom_entreprise', 'stage:id,candidature_id,statut'])
+        $candidatures = Candidature::with(['offre.entreprise:id,nom_entreprise,contact,resp_telephone', 'stage:id,candidature_id,statut', ...self::AVEC_AUTEUR_OFFRE])
             ->where('user_id', Auth::id())
             ->latest()
             ->get();
 
-        return response()->json(['candidatures' => $candidatures]);
+        return response()->json(['candidatures' => $this->pourCandidat($candidatures)]);
+    }
+
+    /** Lot A3.3 : auteur d'un petit boulot (prénom, nom, téléphone : le téléphone n'est montré qu'une fois retenu) */
+    private const AVEC_AUTEUR_OFFRE = ['offre.auteur:id,bloque_le', 'offre.auteur.profile:id,user_id,prenom,nom,ville,telephone'];
+
+    /**
+     * Lot A3.3 : pour un petit boulot, le candidat voit le nom court de la personne
+     * qui publie ; une fois retenu, son nom complet et son téléphone (« contact »).
+     * Le téléphone de l'entreprise n'est jamais renvoyé dans l'objet « offre ».
+     */
+    private function pourCandidat($candidatures)
+    {
+        foreach ($candidatures as $c) {
+            $offre = $c->offre;
+            if (!$offre) continue;
+            $offre->entreprise?->makeHidden(['contact', 'resp_telephone']);
+            if (!$offre->estPetitBoulot()) continue;
+            $offre->setAttribute('publie_par', $offre->auteurPublic());
+            $c->setAttribute('contact', ReponsePetitBoulotController::numerosPartages($c->status)
+                ? ReponsePetitBoulotController::contactPublieur($offre) : null);
+        }
+
+        return $candidatures;
     }
 
     /**
@@ -361,6 +386,7 @@ class CandidatureController extends Controller
         if ($user->role === 'etudiant' || !$this->peutGerer($user, $candidature)) {
             return response()->json(['message' => 'Non autorisé.'], 403);
         }
+        if ($refus = $this->refusPetitBoulot($candidature)) return $refus;
 
         $validated = $request->validate([
             'status'         => ['required', Rule::in([
@@ -454,6 +480,7 @@ class CandidatureController extends Controller
         if ($user->role === 'etudiant' || !$this->peutGerer($user, $candidature)) {
             return response()->json(['message' => 'Non autorisé.'], 403);
         }
+        if ($refus = $this->refusPetitBoulot($candidature)) return $refus;
 
         $donnees = $request->validate(['motif' => 'required|string|min:10|max:1000'], [
             'motif.required' => "Indiquez le motif de l'annulation : il sera envoyé au candidat.",
@@ -486,6 +513,14 @@ class CandidatureController extends Controller
                 . ($stageClos ? ' Le ' . $stageClos->libelle('dossier') . ' est clos.' : ''),
             'candidature' => $candidature->fresh(),
         ]);
+    }
+
+    /** Lot A3.3 : pas d'entretien ni d'acceptation pour un petit boulot (Retenir, Terminer, Annuler) */
+    private function refusPetitBoulot(Candidature $candidature)
+    {
+        return $candidature->offre?->estPetitBoulot()
+            ? response()->json(['message' => 'Les réponses aux petits boulots se gèrent depuis la page « Petits boulots ».'], 422)
+            : null;
     }
 
     /** Email au candidat : l'entreprise a annulé l'acceptation, avec le motif */
@@ -531,7 +566,10 @@ class CandidatureController extends Controller
         if (!$candidature) {
             return response()->json(['message' => 'Candidature introuvable.'], 404);
         }
-        if (!$this->peutGerer(Auth::user(), $candidature)) {
+        // Lot A3.3 : le particulier qui a publié le petit boulot lit aussi le CV joint
+        $publieur = $candidature->offre?->estPetitBoulot() && $candidature->offre->user_id
+            && (int) $candidature->offre->user_id === (int) Auth::id();
+        if (!$publieur && !$this->peutGerer(Auth::user(), $candidature)) {
             return response()->json(['message' => 'Accès refusé à ce CV.'], 403);
         }
         if (!$candidature->cv_est_fichier || !Storage::disk(self::DISQUE_CV)->exists($candidature->cv)) {
