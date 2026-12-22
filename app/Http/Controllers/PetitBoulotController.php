@@ -28,6 +28,15 @@ use Illuminate\Validation\Rule;
 class PetitBoulotController extends Controller
 {
     public const MAX_EN_LIGNE = 3;
+
+    /** Lot A3.3 : compteurs de réponses affichés sur chaque mission */
+    private static function compteursReponses(): array
+    {
+        return [
+            'candidatures as reponses_nouvelles' => fn ($q) => $q->where('status', Candidature::STATUS_EN_ATTENTE),
+            'candidatures as retenues' => fn ($q) => $q->whereIn('status', [Candidature::STATUS_RETENUE, Candidature::STATUS_TERMINEE]),
+        ];
+    }
     public const MAX_PAR_SEMAINE = 5;
 
     private const MESSAGES = [
@@ -59,7 +68,7 @@ class PetitBoulotController extends Controller
         if ($refus = $this->refusRole($user)) return $refus;
 
         $offres = $this->miens($user)
-            ->withCount('candidatures')
+            ->withCount(['candidatures', ...self::compteursReponses()])
             ->latest()
             ->limit(100)
             ->get();
@@ -153,6 +162,11 @@ class PetitBoulotController extends Controller
             return response()->json(['message' => 'Cette mission a déjà commencé : elle ne peut plus être modifiée.'], 422);
         }
 
+        if ($offre->candidatures()->whereIn('status', [Candidature::STATUS_RETENUE, Candidature::STATUS_TERMINEE])->exists()) {
+            return response()->json(['message' => 'Des personnes sont déjà retenues pour cette mission : elle ne peut plus être modifiée. '
+                . 'Si la mission change, annulez les personnes retenues (avec un motif) puis publiez-en une nouvelle.'], 422);
+        }
+
         $offre->update($this->champs($this->valider($request)));
         $enVerification = Moderation::verifierTexte($offre, $user);
 
@@ -161,7 +175,7 @@ class PetitBoulotController extends Controller
                 ? "Modification enregistrée. Notre équipe vérifie le petit boulot avant sa remise en ligne (sous 24 h)."
                 : 'Modification enregistrée.',
             'en_verification' => $enVerification || $offre->moderation === Offre::MODERATION_EN_VERIFICATION,
-            'petit_boulot' => $this->resume($offre->fresh()->loadCount('candidatures')),
+            'petit_boulot' => $this->resume($offre->fresh()->loadCount(['candidatures', ...self::compteursReponses()])),
         ]);
     }
 
@@ -174,6 +188,22 @@ class PetitBoulotController extends Controller
         $offre = $this->miens($user)->find($id);
         if (!$offre) {
             return response()->json(['message' => "Ce petit boulot n'existe pas ou ne vous appartient pas."], 404);
+        }
+
+        // Lot A3.3 : une personne retenue est d'abord annulée, avec un motif qu'elle reçoit
+        if ($offre->candidatures()->where('status', Candidature::STATUS_RETENUE)->exists()
+            && $offre->debut_le && $offre->debut_le->gt(now())) {
+            return response()->json(['message' => 'Des personnes sont retenues pour cette mission : annulez-les d\'abord '
+                . '(avec un motif, elles sont prévenues par email), puis retirez la mission.'], 422);
+        }
+
+        // Les personnes qui attendaient une réponse sont prévenues
+        $offre->loadMissing('candidatures.user.profile');
+        foreach ($offre->candidatures->whereIn('status', [Candidature::STATUS_EN_ATTENTE, Candidature::STATUS_VUE]) as $c) {
+            ReponsePetitBoulotController::email($c->user?->email, $c->user?->profile?->prenom, "Mission retirée : {$offre->titre}",
+                'Ce petit boulot est retiré', ["Le petit boulot « {$offre->titre} » a été retiré par la personne qui l'avait publié.",
+                    'Votre réponse est supprimée. D\'autres petits boulots vous attendent dans votre espace.'],
+                'Voir les offres', '/dashboardetudiant/offres');
         }
 
         Candidature::supprimerFichiersCv($offre->candidatures);
@@ -311,6 +341,9 @@ class PetitBoulotController extends Controller
             'salaire_periode' => $o->salaire_periode,
             'etat' => $etat,
             'candidatures_count' => (int) ($o->candidatures_count ?? 0),
+            // Lot A3.3 : réponses pas encore lues, et personnes retenues
+            'reponses_nouvelles' => (int) ($o->reponses_nouvelles ?? 0),
+            'retenues' => (int) ($o->retenues ?? 0),
             'created_at' => $o->created_at?->toIso8601String(),
         ];
     }
