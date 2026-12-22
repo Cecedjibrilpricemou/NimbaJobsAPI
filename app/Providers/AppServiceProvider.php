@@ -68,6 +68,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('dossier-lien', fn (Request $request) =>
             Limit::perMinute(30)->by('dossier-lien:' . $request->ip()));
 
+        // Lot A3.1 : envoi de la pièce d'identité (fichiers lourds) : 5 par heure et par compte
+        RateLimiter::for('identite', fn (Request $request) =>
+            Limit::perHour(5)->by('identite:' . ($request->user()?->id ?? $request->ip())));
+
         // Point 15 : avis (dépôt, réponse) — compteur propre à chaque action et à chaque compte,
         // indépendant des autres routes limitées
         // Point 18 : tableau de bord d'impact (calcul coûteux, mis en cache) — 30 / minute par compte
