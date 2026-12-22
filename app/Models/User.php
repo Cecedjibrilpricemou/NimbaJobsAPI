@@ -85,6 +85,12 @@ public function profile()
     return $this->hasOne(Profile::class);
 }
 
+/** Lot A3.1 : pièce d'identité vérifiée par l'admin (particulier qui publie des petits boulots) */
+public function verificationIdentite()
+{
+    return $this->hasOne(VerificationIdentite::class);
+}
+
 /**
  * Candidatures envoyées par l'utilisateur (étudiant).
  * NB lot 2 : l'ancienne relation "offres()" (belongsToMany) a été retirée :

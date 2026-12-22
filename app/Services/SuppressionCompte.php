@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Storage;
  * fichiers privés que la base ne supprime pas du disque :
  *  - CV joints aux candidatures (du candidat, ou reçues sur les offres de l'entreprise) ;
  *  - CV enregistré dans le profil ;
- *  - pièces KYC de l'entreprise.
+ *  - pièces KYC de l'entreprise ;
+ *  - pièce d'identité du particulier (petits boulots, lot A3.1).
  * Utilisée par l'admin et par l'utilisateur lui-même ("Supprimer mon compte").
  */
 class SuppressionCompte
@@ -32,6 +33,7 @@ class SuppressionCompte
         if ($user->entreprise) {
             Storage::disk('local')->deleteDirectory('kyc/' . $user->entreprise->id);
         }
+        Storage::disk('local')->deleteDirectory('identites/' . $user->id);
 
         $user->delete();
     }

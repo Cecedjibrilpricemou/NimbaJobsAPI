@@ -1057,6 +1057,35 @@ console.log('--- Compte administrateur garanti au démarrage (admin:assurer)');
   envOk ? ok++ : ko++; console.log(`${envOk ? '✅' : '❌'} Paramètres : environnement exposé au front (${params.body?.environnement})`);
 }
 
+console.log('--- Petits boulots : vérification d\'identité (A3.1)');
+{
+  const etat0 = check('Candidat -> état de sa vérification', await call('GET', '/identite', { token: tEtu }), 200);
+  const vide = etat0.body?.verification === null && !!etat0.body?.types?.cni;
+  vide ? ok++ : ko++; console.log(`${vide ? '✅' : '❌'} Aucune vérification au départ, types de pièce proposés`);
+  check('Pièce sans recto -> refusée', await callForm('/identite', tEtu, { type_piece: 'cni', telephone: '+224 620 11 22 33' }), 422);
+  check('Pièce au mauvais format -> refusée', await callForm('/identite', tEtu, { type_piece: 'cni', recto: texte(), telephone: '+224 620 11 22 33' }), 422);
+  check('Candidat -> envoyer sa pièce d\'identité', await callForm('/identite', tEtu, { type_piece: 'passeport', recto: pdf(), telephone: '+224 620 11 22 33' }), 201);
+  check('Deuxième envoi pendant la vérification -> refusé', await callForm('/identite', tEtu, { type_piece: 'cni', recto: pdf() }), 409);
+  check('Entreprise -> vérification d\'identité réservée aux candidats', await call('GET', '/identite', { token: tEnt }), 403);
+
+  const liste = check('Admin -> pièces à vérifier', await call('GET', '/admin/identites?statut=en_attente', { token: tAdm }), 200);
+  const piece = (liste.body?.identites ?? []).find((v) => v.personne?.email === etu.email);
+  const sansChemin = !!piece && !JSON.stringify(liste.body).includes('identites/');
+  sansChemin ? ok++ : ko++; console.log(`${sansChemin ? '✅' : '❌'} L'admin voit la pièce et la personne, sans chemin de fichier`);
+  const ouvrir = async (token) => (await fetch(`${API}/admin/identites/${piece?.id}/recto`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } })).status;
+  const [stEtu, stAdm] = [await ouvrir(tEtu), await ouvrir(tAdm)];
+  const acces = stEtu === 403 && stAdm === 200;
+  acces ? ok++ : ko++; console.log(`${acces ? '✅' : '❌'} Seul l'admin ouvre la pièce (candidat ${stEtu}, admin ${stAdm})`);
+  check('Admin -> refuser sans motif -> refusé', await call('PUT', `/admin/identites/${piece?.id}/refuser`, { token: tAdm, body: {} }), 422);
+  check('Admin -> valider l\'identité', await call('PUT', `/admin/identites/${piece?.id}/valider`, { token: tAdm }), 200);
+  const etat1 = await call('GET', '/identite', { token: tEtu });
+  const verifiee = etat1.body?.verification?.statut === 'verifiee' && etat1.body?.telephone_requis === false;
+  verifiee ? ok++ : ko++; console.log(`${verifiee ? '✅' : '❌'} Identité vérifiée, téléphone enregistré dans le profil`);
+  const exp = await call('GET', '/compte/export', { token: tEtu });
+  const expId = exp.body?.verification_identite?.statut === 'verifiee' && !JSON.stringify(exp.body).includes('identites/');
+  expId ? ok++ : ko++; console.log(`${expId ? '✅' : '❌'} « Mes données » contient la vérification, sans le fichier`);
+}
+
 console.log('--- Données personnelles : export et suppression du compte');
 const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);
 const expOk = expEtu.body?.compte?.email === etu.email && expEtu.body?.compte?.conditions_acceptees?.version
