@@ -59,6 +59,33 @@ class Moderation
     }
 
     /**
+     * Lot A3.2 : la toute première mission d'un particulier attend toujours la
+     * vérification de l'admin, même sans mot suspect. Retourne true.
+     */
+    public static function premiereMission(Offre $offre): bool
+    {
+        $signaux = DetectionArnaque::trouver($offre->titre . "\n" . $offre->description);
+        $motif = 'Première mission de cette personne : vérification systématique.'
+            . ($signaux ? ' Détection automatique : « ' . implode(' », « ', $signaux) . ' »' : '');
+
+        $offre->forceFill([
+            'moderation' => Offre::MODERATION_EN_VERIFICATION,
+            'moderation_motif' => mb_substr($motif, 0, 500),
+        ])->save();
+
+        self::emailAdmins(
+            "Petit boulot à vérifier : « {$offre->titre} »",
+            'Une première mission attend votre vérification',
+            [
+                "{$offre->nomRecruteur()} publie son premier petit boulot : « {$offre->titre} ».",
+                "Il n'est pas en ligne tant que vous n'avez pas décidé.",
+            ],
+        );
+
+        return true;
+    }
+
+    /**
      * Enregistre un signalement. Au 1er, l'admin est prévenu ; au SEUIL-ième
      * (personnes différentes), l'offre est cachée et l'entreprise prévenue.
      */
@@ -142,6 +169,9 @@ class Moderation
                 $offre->entreprise->update(['statut' => 'bloque', 'decide_par' => $admin->id, 'decide_le' => now(),
                                             'motif_decision' => $motif]);
                 $offre->entreprise->tracer('bloquee', $motif, $admin->id);
+            } elseif ($decision === 'suspendre' && $offre->user_id && $offre->auteur) {
+                // Lot A3.2 : particulier -> son compte est bloqué (l'admin peut le débloquer)
+                $offre->auteur->forceFill(['bloque_le' => now(), 'motif_blocage' => $motif, 'bloque_par' => $admin->id])->save();
             }
 
             $enAttente = $offre->signalements()->where('statut', Signalement::STATUT_EN_ATTENTE);
@@ -182,10 +212,15 @@ class Moderation
                 ["Après vérification, votre offre « {$offre->titre} » ne respecte pas les règles de la plateforme. Elle n'est plus visible.",
                  'Rappel : sur notre plateforme, une offre ne peut jamais demander de l\'argent aux candidats.'],
             ],
-            default => [
+            default => $offre->entreprise_id ? [
                 'Votre compte entreprise est bloqué',
                 'Votre compte entreprise est bloqué',
                 ["Après vérification de votre offre « {$offre->titre} », votre compte entreprise est bloqué et vos offres ne sont plus visibles.",
+                 'Pour toute question, répondez à cet email ou contactez notre équipe.'],
+            ] : [
+                'Votre compte est bloqué',
+                'Votre compte est bloqué',
+                ["Après vérification de votre petit boulot « {$offre->titre} », votre compte est bloqué et vos petits boulots ne sont plus visibles.",
                  'Pour toute question, répondez à cet email ou contactez notre équipe.'],
             ],
         };
@@ -227,14 +262,31 @@ class Moderation
 
     private static function emailEntreprise(Offre $offre, string $objet, string $titre, array $lignes, ?string $motif = null): void
     {
+        // Lot A3.2 : un petit boulot d'un particulier -> le particulier est prévenu
+        if (!$offre->entreprise_id && $offre->user_id) {
+            $auteur = $offre->auteur;
+            if (!$auteur?->email) {
+                return;
+            }
+            $prenom = trim((string) $auteur->profile?->prenom);
+            self::envoyer($auteur->email, new EmailSimple(
+                $objet, $prenom !== '' ? "Bonjour {$prenom}" : 'Bonjour', $titre, $lignes, self::plateforme(), 'Petits boulots',
+                'Voir mes petits boulots', config('app.front_url') . '/dashboardetudiant/petits-boulots', $motif ? "Motif : {$motif}" : null,
+            ));
+            return;
+        }
+
         $email = $offre->entreprise?->user?->email;
         if (!$email) {
             return; // offre d'organisme publiée par l'admin : personne à prévenir
         }
 
+        $petitBoulot = $offre->estPetitBoulot();
         self::envoyer($email, new EmailSimple(
             $objet, "Bonjour {$offre->entreprise->nom_entreprise}", $titre, $lignes, self::plateforme(), 'Espace professionnel',
-            'Voir mes offres', config('app.front_url') . '/entreprisedashboard/offre', $motif ? "Motif : {$motif}" : null,
+            $petitBoulot ? 'Voir mes petits boulots' : 'Voir mes offres',
+            config('app.front_url') . ($petitBoulot ? '/entreprisedashboard/petits-boulots' : '/entreprisedashboard/offre'),
+            $motif ? "Motif : {$motif}" : null,
         ));
     }
 

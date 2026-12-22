@@ -20,7 +20,8 @@ class SuppressionCompte
 {
     public static function supprimer(User $user): void
     {
-        $offreIds = $user->entreprise?->offres()->pluck('id') ?? collect();
+        // Offres de l'entreprise, et petits boulots publiés par le particulier (lot A3.2)
+        $offreIds = ($user->entreprise?->offres()->pluck('id') ?? collect())->merge($user->petitsBoulots()->pluck('id'));
         Candidature::supprimerFichiersCv(
             Candidature::where('user_id', $user->id)->orWhereIn('offre_id', $offreIds)->get()
         );
