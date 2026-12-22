@@ -28,7 +28,8 @@ class SignalementController extends Controller
         if ($user->role === 'admin') {
             return response()->json(['message' => "L'administrateur décide directement depuis la page Signalements."], 403);
         }
-        if ($offre->entreprise_id && (int) $offre->entreprise_id === (int) $user->entreprise?->id) {
+        if (($offre->entreprise_id && (int) $offre->entreprise_id === (int) $user->entreprise?->id)
+            || ($offre->user_id && (int) $offre->user_id === (int) $user->id)) {
             return response()->json(['message' => 'Vous ne pouvez pas signaler votre propre offre.'], 403);
         }
 
@@ -67,6 +68,8 @@ class SignalementController extends Controller
 
         $requete = Offre::with([
             'entreprise:id,nom_entreprise,statut,user_id',
+            // Lot A3.2 : petit boulot d'un particulier
+            'auteur:id,email,bloque_le', 'auteur.profile:id,user_id,prenom,nom,ville',
             'signalements' => fn ($q) => $q->with('auteur:id,email')->latest(),
         ]);
 
@@ -100,6 +103,14 @@ class SignalementController extends Controller
                     'offres_retirees' => (int) ($retirees[$o->entreprise_id] ?? 0),
                     'signalements_recus' => (int) ($signalees[$o->entreprise_id] ?? 0),
                 ] : null,
+                'particulier' => $o->user_id && $o->auteur ? [
+                    'id' => $o->auteur->id,
+                    'nom' => trim(($o->auteur->profile?->prenom ?? '') . ' ' . ($o->auteur->profile?->nom ?? '')) ?: null,
+                    'email' => $o->auteur->email,
+                    'bloque' => $o->auteur->bloque_le !== null,
+                    'premiere_mission' => !Offre::where('user_id', $o->user_id)->where('id', '!=', $o->id)
+                        ->where('moderation', Offre::MODERATION_PUBLIEE)->exists(),
+                ] : null,
                 'moderation' => $o->moderation,
                 'moderation_motif' => $o->moderation_motif,
                 'moderation_decision' => $o->moderation_decision,
@@ -121,7 +132,7 @@ class SignalementController extends Controller
     /** POST /admin/signalements/{id}/decision  { decision: retablir|retirer|suspendre, motif? } */
     public function decider(Request $request, string $id)
     {
-        $offre = Offre::with('entreprise.user')->find($id);
+        $offre = Offre::with(['entreprise.user', 'auteur.profile'])->find($id);
         if (!$offre) {
             return response()->json(['message' => "L'offre n'existe pas."], 404);
         }
@@ -135,7 +146,7 @@ class SignalementController extends Controller
             'motif.required_if' => "Indiquez le motif de la suspension : il est envoyé à l'entreprise.",
         ]);
 
-        if ($donnees['decision'] === 'suspendre' && !$offre->entreprise) {
+        if ($donnees['decision'] === 'suspendre' && !$offre->entreprise && !$offre->user_id) {
             return response()->json(['message' => "Cette offre a été publiée par l'admin pour un organisme : il n'y a pas d'entreprise à suspendre."], 422);
         }
 
@@ -144,7 +155,9 @@ class SignalementController extends Controller
         $messages = [
             'retablir' => "L'offre est de nouveau en ligne.",
             'retirer' => "L'offre est retirée.",
-            'suspendre' => "L'offre est retirée et l'entreprise bloquée (vous pourrez la débloquer).",
+            'suspendre' => $offre->entreprise
+                ? "L'offre est retirée et l'entreprise bloquée (vous pourrez la débloquer)."
+                : "Le petit boulot est retiré et le compte de la personne bloqué (vous pourrez le débloquer).",
         ];
 
         return response()->json(['message' => $messages[$donnees['decision']]]);

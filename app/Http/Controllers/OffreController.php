@@ -43,7 +43,7 @@ public function index()
     // Seulement les entreprises validées : une entreprise refusée ou suspendue
     // après l'examen KYC ne doit plus apparaître (avant : toutes les offres).
     // + les offres publiées par l'admin pour un organisme (sans compte entreprise)
-    $offres = Offre::with('entreprise:id,nom_entreprise,secteur_activite,localisation,logo')
+    $offres = Offre::with(['entreprise:id,nom_entreprise,secteur_activite,localisation,logo', ...Offre::AVEC_AUTEUR])
         ->visibles()
         ->latest()
         ->get();
@@ -53,7 +53,9 @@ public function index()
     $offres->transform(function ($offre) {
         return [
             ...$offre->toArray(),
-            'entreprise_nom' => $offre->nomRecruteur() ?: 'Entreprise inconnue'
+            'entreprise_nom' => $offre->nomRecruteur() ?: 'Entreprise inconnue',
+            // Lot A3.2 : petit boulot d'un particulier (prénom, initiale, ville)
+            'publie_par' => $offre->auteurPublic(),
         ];
     });
 
@@ -280,6 +282,11 @@ public function index()
 
         $user = Auth::user();
 
+        // Lot A3.2 : un petit boulot a son propre formulaire
+        if ($offre->estPetitBoulot()) {
+            return response()->json(['message' => 'Modifiez ce petit boulot depuis la page « Petits boulots ».'], 422);
+        }
+
         if ($user->role === 'admin' || ($user->role === 'entreprise' && $user->entreprise && (int) $offre->entreprise_id === (int) $user->entreprise->id)) {
 
             $type = $request->input('type', $offre->type ?? 'stage');
@@ -352,7 +359,7 @@ public function index()
 public function toutesLesOffresPaginees(Request $request)
 {
     // Lot Confiance : seulement les offres visibles (avant : toutes, même cachées)
-    $offres = Offre::with('entreprise:id,nom_entreprise')->visibles()->latest()->paginate(4);
+    $offres = Offre::with(['entreprise:id,nom_entreprise', ...Offre::AVEC_AUTEUR])->visibles()->latest()->paginate(4);
     $offres->getCollection()->each->rafraichirStatut(); // statut à jour, sans écriture
 
     return response()->json($offres);
@@ -364,7 +371,7 @@ public function toutesLesOffresPaginees(Request $request)
  */
 public function publique(string $id)
 {
-    $offre = Offre::with('entreprise:id,nom_entreprise,secteur_activite,localisation,description,logo,linkedin,facebook,instagram,statut')
+    $offre = Offre::with(['entreprise:id,nom_entreprise,secteur_activite,localisation,description,logo,linkedin,facebook,instagram,statut', ...Offre::AVEC_AUTEUR])
         ->find($id);
 
     // Offre inexistante, entreprise non validée (ou offre d'organisme incomplète) : rien à montrer
@@ -375,7 +382,7 @@ public function publique(string $id)
     $offre->rafraichirStatut();
     $offre->entreprise?->makeHidden('statut');
 
-    return response()->json([...$offre->toArray(), 'entreprise_nom' => $offre->nomRecruteur()]);
+    return response()->json([...$offre->toArray(), 'entreprise_nom' => $offre->nomRecruteur(), 'publie_par' => $offre->auteurPublic()]);
 }
 
 /**
@@ -391,7 +398,10 @@ public function entreprisePublique(string $id)
         return response()->json(['message' => "Cette entreprise n'existe pas."], 404);
     }
 
-    $offres = $entreprise->offres()->where('moderation', Offre::MODERATION_PUBLIEE)->latest()->get();
+    $offres = $entreprise->offres()->where('moderation', Offre::MODERATION_PUBLIEE)
+        // Lot A3.2 : un petit boulot déjà commencé n'est plus affiché
+        ->where(fn ($q) => $q->where('type', '!=', Offre::TYPE_PETIT_BOULOT)->orWhere('debut_le', '>', now()))
+        ->latest()->get();
     $offres->each->rafraichirStatut();
 
     return response()->json([
@@ -415,6 +425,8 @@ public function mesOffres()
     }
 
     $offres = $entreprise->offres()
+        // Lot A3.2 : les petits boulots ont leur propre page
+        ->where('type', '!=', Offre::TYPE_PETIT_BOULOT)
         ->withCount([
             'candidatures',
             'candidatures as candidatures_en_attente_count' => fn ($q) => $q->where('status', Candidature::STATUS_EN_ATTENTE),

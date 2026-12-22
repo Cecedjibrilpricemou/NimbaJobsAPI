@@ -170,6 +170,11 @@ class CandidatureController extends Controller
             return response()->json(['message' => 'Cette offre est expirée, les candidatures sont closes.'], 422);
         }
 
+        // Lot A3.2 : les candidatures aux petits boulots arrivent avec le lot A3.3
+        if ($offre->estPetitBoulot()) {
+            return response()->json(['message' => 'Les candidatures aux petits boulots ouvrent très bientôt.'], 422);
+        }
+
         // Lot 2 : offre à lien externe (ou d'un organisme sans compte) -> on postule sur son site
         if ($offre->lien_candidature || !$offre->entreprise_id) {
             return response()->json(['message' => "Pour cette offre, la candidature se fait sur le site de l'organisme."], 422);

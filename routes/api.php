@@ -162,6 +162,15 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
     Route::post('offres/{id}/signaler', [\App\Http\Controllers\SignalementController::class, 'signaler'])
         ->whereNumber('id')->middleware('throttle:signalement')->name('offres.signaler');
 
+    // Lot A3.2 : petits boulots (candidat à l'identité vérifiée, ou entreprise validée ;
+    // le rôle est contrôlé dans le contrôleur)
+    Route::controller(\App\Http\Controllers\PetitBoulotController::class)->prefix('petits-boulots')->group(function () {
+        Route::get('mes', 'mes')->name('petits_boulots.mes');
+        Route::post('/', 'store')->middleware('throttle:30,60')->name('petits_boulots.store');
+        Route::put('{id}', 'update')->whereNumber('id')->middleware('throttle:60,60')->name('petits_boulots.update');
+        Route::delete('{id}', 'destroy')->whereNumber('id')->name('petits_boulots.destroy');
+    });
+
 
     /* ------------------------------------------------------------------
      | 3. ROUTES ÉTUDIANT
@@ -276,6 +285,9 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         // Lot A2 : bloquer (motif obligatoire) puis débloquer une entreprise validée
         Route::put('admin/entreprises/{id}/bloquer', [\App\Http\Controllers\BlocageEntrepriseController::class, 'bloquer'])->whereNumber('id')->name('admin.entreprises.bloquer');
         Route::put('admin/entreprises/{id}/debloquer', [\App\Http\Controllers\BlocageEntrepriseController::class, 'debloquer'])->whereNumber('id')->name('admin.entreprises.debloquer');
+        // Lot A3.2 : bloquer (motif obligatoire) puis débloquer un compte candidat
+        Route::put('admin/candidats/{id}/bloquer', [\App\Http\Controllers\BlocageCandidatController::class, 'bloquer'])->whereNumber('id')->name('admin.candidats.bloquer');
+        Route::put('admin/candidats/{id}/debloquer', [\App\Http\Controllers\BlocageCandidatController::class, 'debloquer'])->whereNumber('id')->name('admin.candidats.debloquer');
 
         Route::get('messages', [MessageController::class, 'index'])->name('admin.messages');
 

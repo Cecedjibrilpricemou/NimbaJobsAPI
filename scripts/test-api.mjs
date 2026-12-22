@@ -1086,6 +1086,50 @@ console.log('--- Petits boulots : vérification d\'identité (A3.1)');
   expId ? ok++ : ko++; console.log(`${expId ? '✅' : '❌'} « Mes données » contient la vérification, sans le fichier`);
 }
 
+console.log('--- Petits boulots : publication, vérification, page publique, blocage (A3.2)');
+{
+  const dans3j = (h) => { const d = new Date(Date.now() + 3 * 86400000); d.setUTCHours(h, 0, 0, 0); return d.toISOString(); };
+  const mission = {
+    titre: 'Aide pour un déménagement', description: 'Porter des cartons du 2e étage jusqu\'au camion, samedi matin, à Kaloum.',
+    categorie: 'demenagement', pays: 'Guinée', ville: 'Conakry', quartier: 'Kaloum', debut_le: dans3j(8), fin_le: dans3j(12),
+    nombre_personnes: 2, salaire: 100000, devise: 'GNF', salaire_periode: 'mission',
+  };
+  const mes0 = check('Candidat vérifié -> mes petits boulots', await call('GET', '/petits-boulots/mes', { token: tEtu }), 200);
+  mes0.body?.identite_verifiee === true ? ok++ : ko++; console.log(`${mes0.body?.identite_verifiee === true ? '✅' : '❌'} Identité vérifiée : la publication est ouverte`);
+  check('Petit boulot sans montant -> refusé', await call('POST', '/petits-boulots', { token: tEtu, body: { ...mission, salaire: null } }), 422);
+  check('Petit boulot de plus de 30 jours -> refusé', await call('POST', '/petits-boulots', { token: tEtu, body: { ...mission, fin_le: new Date(Date.now() + 40 * 86400000).toISOString() } }), 422);
+  check('Admin -> publier un petit boulot refusé', await call('POST', '/petits-boulots', { token: tAdm, body: mission }), 403);
+  const pub = check('Candidat -> publier sa première mission', await call('POST', '/petits-boulots', { token: tEtu, body: mission }), 201);
+  const idPb = pub.body?.petit_boulot?.id;
+  pub.body?.en_verification === true ? ok++ : ko++; console.log(`${pub.body?.en_verification === true ? '✅' : '❌'} Première mission : vérifiée par l'admin avant la mise en ligne`);
+  check('Première mission pas encore publique', await call('GET', `/public/offres/${idPb}`), 404);
+  const sig = check('Admin -> petits boulots à vérifier', await call('GET', '/admin/signalements', { token: tAdm }), 200);
+  const aVerifier = (sig.body?.offres ?? []).find((o) => o.id === idPb);
+  aVerifier?.particulier?.premiere_mission === true ? ok++ : ko++; console.log(`${aVerifier?.particulier?.premiere_mission === true ? '✅' : '❌'} L'admin voit la personne et « première mission »`);
+  check('Admin -> mettre en ligne', await call('POST', `/admin/signalements/${idPb}/decision`, { token: tAdm, body: { decision: 'retablir' } }), 200);
+  const pageP = check('Petit boulot public', await call('GET', `/public/offres/${idPb}`), 200);
+  const discret = !!pageP.body?.publie_par?.identite_verifiee && /^\S+ \S\.$/.test(pageP.body?.publie_par?.nom ?? '') && !JSON.stringify(pageP.body).includes(etu.email);
+  discret ? ok++ : ko++; console.log(`${discret ? '✅' : '❌'} Page publique : « Identité vérifiée », prénom et initiale, sans email`);
+  check('Postuler à un petit boulot (lot A3.3) -> pas encore ouvert', await call('POST', '/postuler', { token: tEtu, body: { offre_id: idPb, lettre_motivation: 'Je suis disponible samedi matin.' } }), 422);
+  check('Modifier sa mission', await call('PUT', `/petits-boulots/${idPb}`, { token: tEtu, body: { ...mission, nombre_personnes: 3 } }), 200);
+  check('Entreprise -> modifier le petit boulot d\'un autre refusé', await call('PUT', `/petits-boulots/${idPb}`, { token: tEnt, body: mission }), 404);
+  const pubEnt = check('Entreprise validée -> publier un petit boulot sans pièce', await call('POST', '/petits-boulots', { token: tEnt, body: { ...mission, titre: 'Saisie de fiches clients' } }), 201);
+  pubEnt.body?.en_verification === false ? ok++ : ko++; console.log(`${pubEnt.body?.en_verification === false ? '✅' : '❌'} Entreprise : en ligne tout de suite`);
+  check('Entreprise -> retirer son petit boulot', await call('DELETE', `/petits-boulots/${pubEnt.body?.petit_boulot?.id}`, { token: tEnt }), 200);
+
+  const etus = await call('GET', '/etudiantliste', { token: tAdm });
+  const idEtu = (etus.body?.liste_des_etudiants ?? []).find((u) => u.email === etu.email)?.id;
+  check('Bloquer un candidat sans motif -> refusé', await call('PUT', `/admin/candidats/${idEtu}/bloquer`, { token: tAdm, body: {} }), 422);
+  check('Admin -> bloquer le candidat', await call('PUT', `/admin/candidats/${idEtu}/bloquer`, { token: tAdm, body: { motif: 'Annonces trompeuses signalées.' } }), 200);
+  const coupe = check('Candidat bloqué -> session coupée', await call('GET', '/petits-boulots/mes', { token: tEtu }), 403);
+  coupe.body?.compte_bloque === true ? ok++ : ko++; console.log(`${coupe.body?.compte_bloque === true ? '✅' : '❌'} Réponse « compte bloqué » avec le motif`);
+  check('Petit boulot d\'un compte bloqué caché', await call('GET', `/public/offres/${idPb}`), 404);
+  check('Admin -> débloquer le candidat', await call('PUT', `/admin/candidats/${idEtu}/debloquer`, { token: tAdm }), 200);
+  check('Candidat débloqué -> accès rendu', await call('GET', '/petits-boulots/mes', { token: tEtu }), 200);
+  check('Petit boulot de nouveau public', await call('GET', `/public/offres/${idPb}`), 200);
+  check('Candidat -> retirer sa mission', await call('DELETE', `/petits-boulots/${idPb}`, { token: tEtu }), 200);
+}
+
 console.log('--- Données personnelles : export et suppression du compte');
 const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);
 const expOk = expEtu.body?.compte?.email === etu.email && expEtu.body?.compte?.conditions_acceptees?.version

@@ -17,6 +17,30 @@ class Offre extends Model
     /** Types d'offres (priorité 2 : pas seulement des stages ; lot 3 : bourses) */
     public const TYPES = ['stage', 'emploi', 'alternance', 'freelance', 'bourse'];
 
+    /**
+     * Lot A3.2 : petite mission (1 heure à 30 jours) publiée par un particulier
+     * à l'identité vérifiée, ou par une entreprise validée. Elle a son propre
+     * formulaire (PetitBoulotController) : elle n'est pas dans TYPES.
+     */
+    public const TYPE_PETIT_BOULOT = 'petit_boulot';
+
+    /** Catégories d'un petit boulot (code => libellé) */
+    public const CATEGORIES = [
+        'menage' => 'Ménage',
+        'demenagement' => 'Déménagement',
+        'cours' => 'Cours et soutien scolaire',
+        'livraison' => 'Livraison et courses',
+        'bricolage' => 'Bricolage',
+        'jardinage' => 'Jardinage',
+        'garde_enfants' => "Garde d'enfants",
+        'evenementiel' => 'Événementiel',
+        'informatique' => 'Saisie et informatique',
+        'autre' => 'Autre',
+    ];
+
+    /** Période du montant d'un petit boulot */
+    public const PERIODES_PETIT_BOULOT = ['heure', 'jour', 'mission'];
+
     /** Ce que couvre une bourse */
     public const COUVERTURES = ['scolarite', 'allocation', 'logement', 'voyage', 'assurance'];
 
@@ -151,7 +175,7 @@ class Offre extends Model
      * Détails internes de la vérification : visibles de l'admin seulement
      * (le motif d'une détection ne doit pas apprendre aux fraudeurs quels mots éviter).
      */
-    protected $hidden = ['moderation_motif', 'signaux_acceptes', 'moderation_decide_par'];
+    protected $hidden = ['moderation_motif', 'signaux_acceptes', 'moderation_decide_par', 'auteur'];
 
     /** Valeur par défaut aussi en mémoire (sinon null juste après un create) */
     protected $attributes = ['moderation' => self::MODERATION_PUBLIEE];
@@ -179,6 +203,12 @@ class Offre extends Model
         'duree',
         'date_fin',
         'date_debut',
+        // Lot A3.2 : petits boulots (user_id n'est jamais rempli depuis une requête)
+        'categorie',
+        'quartier',
+        'nombre_personnes',
+        'debut_le',
+        'fin_le',
     ];
 
     /**
@@ -196,6 +226,9 @@ class Offre extends Model
             'couverture' => 'array',
             'signaux_acceptes' => 'array',
             'moderation_decide_le' => 'datetime',
+            'debut_le' => 'datetime',
+            'fin_le' => 'datetime',
+            'nombre_personnes' => 'integer',
         ];
     }
 
@@ -203,6 +236,48 @@ class Offre extends Model
     {
         return $this->belongsTo(Entreprise::class);
     }
+
+    /** Lot A3.2 : particulier qui a publié le petit boulot (caché dans le JSON, voir auteurPublic) */
+    public function auteur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function estPetitBoulot(): bool
+    {
+        return $this->type === self::TYPE_PETIT_BOULOT;
+    }
+
+    /**
+     * Ce que le public voit de la personne qui publie : prénom, initiale du nom
+     * et ville, jamais l'email ni le nom complet. Null si ce n'est pas un particulier.
+     */
+    public function auteurPublic(): ?array
+    {
+        if (!$this->user_id) {
+            return null;
+        }
+        $profil = $this->auteur?->profile;
+
+        return [
+            'nom' => self::nomCourt($profil?->prenom, $profil?->nom),
+            'ville' => $profil?->ville ?: null,
+            // Un particulier ne peut publier qu'après la vérification de sa pièce
+            'identite_verifiee' => true,
+        ];
+    }
+
+    /** « Mariama D. » */
+    public static function nomCourt(?string $prenom, ?string $nom): string
+    {
+        $prenom = trim((string) $prenom);
+        $initiale = mb_strtoupper(mb_substr(trim((string) $nom), 0, 1));
+
+        return trim($prenom . ($initiale !== '' ? " {$initiale}." : '')) ?: 'Particulier';
+    }
+
+    /** Relations à charger pour afficher auteurPublic() sans requête en plus */
+    public const AVEC_AUTEUR = ['auteur:id,bloque_le', 'auteur.profile:id,user_id,prenom,nom,ville'];
 
     public function candidatures(): HasMany
     {
@@ -223,7 +298,12 @@ class Offre extends Model
         // Lot Confiance : une offre en vérification ou retirée n'est plus visible
         return $query->where('moderation', self::MODERATION_PUBLIEE)->where(fn ($q) => $q
             ->whereHas('entreprise', fn ($e) => $e->where('statut', 'valider'))
-            ->orWhere(fn ($o) => $o->whereNull('entreprise_id')->whereNotNull('organisme')));
+            ->orWhere(fn ($o) => $o->whereNull('entreprise_id')->whereNotNull('organisme'))
+            // Lot A3.2 : petit boulot d'un particulier dont le compte n'est pas bloqué
+            ->orWhere(fn ($p) => $p->whereNull('entreprise_id')->whereNotNull('user_id')
+                ->whereHas('auteur', fn ($u) => $u->whereNull('bloque_le'))))
+            // Un petit boulot disparaît à l'heure de son début
+            ->where(fn ($q) => $q->where('type', '!=', self::TYPE_PETIT_BOULOT)->orWhere('debut_le', '>', now()));
     }
 
     /** Même règle que scopeVisibles, pour une offre déjà chargée */
@@ -232,15 +312,27 @@ class Offre extends Model
         if (($this->moderation ?? self::MODERATION_PUBLIEE) !== self::MODERATION_PUBLIEE) {
             return false;
         }
+        if ($this->estPetitBoulot() && (!$this->debut_le || $this->debut_le->lte(now()))) {
+            return false;
+        }
 
-        return $this->entreprise_id
-            ? $this->entreprise?->statut === 'valider'
-            : $this->organisme !== null;
+        if ($this->entreprise_id) {
+            return $this->entreprise?->statut === 'valider';
+        }
+        if ($this->user_id) {
+            return $this->auteur !== null && $this->auteur->bloque_le === null;
+        }
+
+        return $this->organisme !== null;
     }
 
     /** Nom affiché du recruteur : l'entreprise, sinon l'organisme saisi par l'admin */
     public function nomRecruteur(): string
     {
+        if ($this->user_id && !$this->entreprise_id) {
+            return $this->auteurPublic()['nom'];
+        }
+
         return $this->entreprise?->nom_entreprise ?? $this->organisme ?? '';
     }
 
@@ -254,6 +346,11 @@ class Offre extends Model
     public function calculerStatut(): string
     {
         $aujourdhui = Carbon::today();
+
+        // Lot A3.2 : un petit boulot est ouvert jusqu'à l'heure de son début
+        if ($this->estPetitBoulot()) {
+            return $this->debut_le && now()->lt($this->debut_le) ? self::STATUT_EN_ATTENTE : self::STATUT_EXPIRE;
+        }
 
         if (!$this->date_debut) {
             return self::STATUT_EN_ATTENTE;

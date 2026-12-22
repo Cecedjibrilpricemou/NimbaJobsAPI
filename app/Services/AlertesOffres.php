@@ -18,7 +18,7 @@ class AlertesOffres
 {
     public const MAX_OFFRES = 5;
 
-    private const TYPES = ['stage' => 'Stage', 'emploi' => 'Emploi', 'alternance' => 'Alternance', 'freelance' => 'Freelance', 'bourse' => 'Bourse'];
+    private const TYPES = ['stage' => 'Stage', 'emploi' => 'Emploi', 'alternance' => 'Alternance', 'freelance' => 'Freelance', 'bourse' => 'Bourse', 'petit_boulot' => 'Petit boulot'];
 
     /** @return int nombre d'emails mis en file d'envoi */
     public static function envoyer(): int
