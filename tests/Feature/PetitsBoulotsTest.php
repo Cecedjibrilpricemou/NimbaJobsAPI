@@ -151,7 +151,7 @@ class PetitsBoulotsTest extends TestCase
         $this->publier($this->awa, ['titre' => 'Mission numéro 5'])->assertCreated();
         $id = Offre::where('titre', 'Mission numéro 3')->value('id');
         $this->actingAs($this->awa, 'api')->deleteJson("/api/petits-boulots/{$id}")->assertOk();
-        $this->publier($this->awa, ['titre' => 'Mission numéro 6'])->assertStatus(429);
+        $this->publier($this->awa, ['titre' => 'Mission numéro 6'])->assertStatus(422)->assertJsonFragment(['message' => 'Vous avez publié 5 petits boulots en 7 jours : c\'est le maximum. Réessayez dans quelques jours.']);
     }
 
     public function test_la_mission_disparait_a_l_heure_de_son_debut(): void

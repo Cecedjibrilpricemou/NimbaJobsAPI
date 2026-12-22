@@ -105,7 +105,7 @@ class PetitBoulotController extends Controller
                 }
                 if ($this->nombreCetteSemaine($user) >= self::MAX_PAR_SEMAINE) {
                     return response()->json(['message' => 'Vous avez publié ' . self::MAX_PAR_SEMAINE
-                        . ' petits boulots en 7 jours : c\'est le maximum. Réessayez dans quelques jours.'], 429);
+                        . ' petits boulots en 7 jours : c\'est le maximum. Réessayez dans quelques jours.'], 422);
                 }
             }
             if ($particulier) {
