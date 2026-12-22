@@ -29,6 +29,21 @@ Artisan::command('kyc:purger {--jours=90}', function () {
 
 \Illuminate\Support\Facades\Schedule::command('kyc:purger')->dailyAt('03:15');
 
+// Lot A3.1 : pièces d'identité refusées supprimées après 90 jours (la décision reste en base)
+Artisan::command('identites:purger {--jours=90}', function () {
+    $limite = now()->subDays((int) $this->option('jours'));
+    $total = 0;
+    \App\Models\VerificationIdentite::where('statut', \App\Models\VerificationIdentite::REFUSEE)
+        ->where('decide_le', '<', $limite)
+        ->where(fn ($q) => $q->whereNotNull('recto')->orWhereNotNull('verso'))
+        ->each(function ($v) use (&$total) {
+            $v->supprimerFichiers();
+            $total++;
+        });
+    $this->info("{$total} pièce(s) d'identité supprimée(s).");
+})->purpose("Supprime les pièces d'identité refusées depuis plus de 90 jours");
+\Illuminate\Support\Facades\Schedule::command('identites:purger')->dailyAt('03:20');
+
 // Emails en échec définitif : conservés 7 jours pour diagnostic, puis supprimés
 \Illuminate\Support\Facades\Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:30');
 

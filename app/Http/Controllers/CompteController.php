@@ -47,6 +47,16 @@ class CompteController extends Controller
                 ->except(['id', 'user_id', 'cv'])->all();
         }
 
+        // Lot A3.1 : vérification d'identité (sans le fichier, qui reste privé)
+        if ($v = \App\Models\VerificationIdentite::where('user_id', $user->id)->first()) {
+            $donnees['verification_identite'] = [
+                'type_piece' => \App\Models\VerificationIdentite::TYPES[$v->type_piece] ?? $v->type_piece,
+                'statut' => $v->statut, 'motif' => $v->motif,
+                'envoyee_le' => $v->soumis_le?->toIso8601String(), 'decidee_le' => $v->decide_le?->toIso8601String(),
+                'fichiers_conserves' => $v->a_recto || $v->a_verso,
+            ];
+        }
+
         if ($user->role === 'etudiant') {
             $donnees['candidatures'] = Candidature::with('offre:id,titre,entreprise_id', 'offre.entreprise:id,nom_entreprise')
                 ->where('user_id', $user->id)->latest()->get()

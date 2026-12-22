@@ -189,6 +189,10 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         Route::post('cv/apercu', [\App\Http\Controllers\CvController::class, 'apercu'])->middleware('throttle:cv-apercu')->name('cv.apercu');
         Route::get('cv/pdf', [\App\Http\Controllers\CvController::class, 'pdf'])->middleware('throttle:cv-pdf')->name('cv.pdf');
         Route::post('cv/utiliser', [\App\Http\Controllers\CvController::class, 'utiliser'])->middleware('throttle:cv-pdf')->name('cv.utiliser');
+
+        // Lot A3.1 : vérification d'identité avant le premier petit boulot
+        Route::get('identite', [\App\Http\Controllers\IdentiteController::class, 'etat'])->name('identite.etat');
+        Route::post('identite', [\App\Http\Controllers\IdentiteController::class, 'envoyer'])->middleware('throttle:identite')->name('identite.envoyer');
     });
 
 
@@ -248,6 +252,12 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
      | modifier/supprimer n'importe quel compte (faille IDOR).
      * ------------------------------------------------------------------ */
     Route::middleware('admin')->group(function () {
+        // Lot A3.1 : pièces d'identité des particuliers (petits boulots)
+        Route::get('admin/identites', [\App\Http\Controllers\IdentiteController::class, 'liste'])->name('admin.identites');
+        Route::get('admin/identites/{id}/{face}', [\App\Http\Controllers\IdentiteController::class, 'piece'])->whereNumber('id')->whereIn('face', ['recto', 'verso'])->name('admin.identites.piece');
+        Route::put('admin/identites/{id}/valider', [\App\Http\Controllers\IdentiteController::class, 'valider'])->whereNumber('id')->name('admin.identites.valider');
+        Route::put('admin/identites/{id}/refuser', [\App\Http\Controllers\IdentiteController::class, 'refuser'])->whereNumber('id')->name('admin.identites.refuser');
+
         Route::get('listeuser', [AuthController::class, 'listeuser'])->name('admin.users');
         Route::get('etudiantliste', [AuthController::class, 'listeEtudiant'])->name('admin.etudiants');
         Route::get('entrepriseliste', [AuthController::class, 'listentreprise'])->name('admin.entreprises');
