@@ -57,6 +57,20 @@ class CompteController extends Controller
             ];
         }
 
+        // Lot A3.2 : petits boulots publiés
+        $petits = $user->petitsBoulots()->latest()->get();
+        if ($petits->isNotEmpty()) {
+            $donnees['petits_boulots'] = $petits->map(fn ($o) => [
+                'titre' => $o->titre, 'categorie' => \App\Models\Offre::CATEGORIES[$o->categorie] ?? $o->categorie,
+                'debut' => $o->debut_le?->toIso8601String(), 'fin' => $o->fin_le?->toIso8601String(),
+                'montant' => $o->salaire, 'devise' => $o->devise, 'periode' => $o->salaire_periode,
+                'publie_le' => $o->created_at?->toIso8601String(),
+            ])->values();
+        }
+        if ($user->bloque_le) {
+            $donnees['blocage'] = ['bloque_le' => $user->bloque_le->toIso8601String(), 'motif' => $user->motif_blocage];
+        }
+
         if ($user->role === 'etudiant') {
             $donnees['candidatures'] = Candidature::with('offre:id,titre,entreprise_id', 'offre.entreprise:id,nom_entreprise')
                 ->where('user_id', $user->id)->latest()->get()

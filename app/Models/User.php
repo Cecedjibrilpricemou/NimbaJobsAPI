@@ -62,6 +62,7 @@ class User extends Authenticatable implements JWTSubject
         return [
             'email_verified_at' => 'datetime',
             'cgu_acceptees_le' => 'datetime',
+            'bloque_le' => 'datetime',
             'password' => 'hashed',
         ];
     }
@@ -89,6 +90,18 @@ public function profile()
 public function verificationIdentite()
 {
     return $this->hasOne(VerificationIdentite::class);
+}
+
+/** Lot A3.2 : petits boulots publiés par ce particulier */
+public function petitsBoulots()
+{
+    return $this->hasMany(Offre::class, 'user_id');
+}
+
+/** Lot A3.2 : compte candidat bloqué par l'admin */
+public function estBloque(): bool
+{
+    return $this->bloque_le !== null;
 }
 
 /**

@@ -49,6 +49,13 @@ class AuthController extends Controller
     ], 200);
     }
 
+    /** Lot A3.2 : message affiché à un compte candidat bloqué */
+    public static function messageCompteBloque(User $user): string
+    {
+        return 'Votre compte est bloqué.' . ($user->motif_blocage ? " Motif : {$user->motif_blocage}" : '')
+            . ' Pour toute question, contactez notre équipe.';
+    }
+
    public function listeEtudiant()
 {
     // Récupère les utilisateurs avec le rôle "etudiant" et leurs profils associés
@@ -57,7 +64,7 @@ class AuthController extends Controller
         ->with(['profile:id,user_id,type_profil,pays,nom,prenom,filiere,faculte,niveau_etude,etablissement,domaine,annee_diplome,poste,experience,telephone'])
         // select() AVANT withCount() : dans l'autre ordre, select() écrase la
         // colonne "candidatures_count" ajoutée par withCount() (toujours 0).
-        ->select('id', 'email', 'role', 'created_at')
+        ->select('id', 'email', 'role', 'created_at', 'bloque_le', 'motif_blocage')
         ->withCount('candidatures')
         ->latest()
         ->get();
@@ -187,6 +194,12 @@ class AuthController extends Controller
             return response()->json(['error' => 'Compte entreprise incomplet. Contactez l\'administrateur.'], 403);
         }
 
+        // Lot A3.2 : compte candidat bloqué par l'admin
+        if ($user->estBloque()) {
+            Auth::logout();
+            return response()->json(['error' => self::messageCompteBloque($user), 'compte_bloque' => true], 403);
+        }
+
         // Une entreprise ne se connecte qu'APRÈS la validation de son dossier par l'admin.
         // (Le mot de passe est vérifié avant : rien n'est révélé à un inconnu.)
         // Seule exception : "brouillon" = email pas encore vérifié, le code sert à le vérifier.
@@ -250,6 +263,11 @@ class AuthController extends Controller
 
         $user = $otp->user;
         $otp->delete(); // code à usage unique
+
+        // Lot A3.2 : bloqué entre le mot de passe et le code
+        if ($user->estBloque()) {
+            return response()->json(['error' => self::messageCompteBloque($user), 'compte_bloque' => true], 403);
+        }
 
         // Code reçu par email et saisi : l'adresse est vérifiée
         if (!$user->email_verified_at) {

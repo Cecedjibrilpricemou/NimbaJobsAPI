@@ -29,6 +29,15 @@ class CompteActif
             ], 403);
         }
 
+        // Lot A3.2 : compte candidat bloqué par l'admin
+        if ($user?->bloque_le !== null && $user?->role === 'etudiant'
+            && !in_array($request->route()?->getName(), self::ROUTES_PERMISES, true)) {
+            return response()->json([
+                'message' => \App\Http\Controllers\AuthController::messageCompteBloque($user),
+                'compte_bloque' => true,
+            ], 403);
+        }
+
         return $next($request);
     }
 }
