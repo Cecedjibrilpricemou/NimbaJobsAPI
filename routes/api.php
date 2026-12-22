@@ -171,6 +171,17 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         Route::delete('{id}', 'destroy')->whereNumber('id')->name('petits_boulots.destroy');
     });
 
+    // Lot A3.3 : réponses à un petit boulot (la personne ou l'entreprise qui l'a publié)
+    Route::controller(\App\Http\Controllers\ReponsePetitBoulotController::class)->prefix('petits-boulots')->group(function () {
+        Route::get('{id}/reponses', 'reponses')->whereNumber('id')->name('petits_boulots.reponses');
+        Route::middleware('throttle:120,60')->group(function () {
+            Route::put('reponses/{id}/retenir', 'retenir')->whereNumber('id')->name('petits_boulots.retenir');
+            Route::put('reponses/{id}/refuser', 'refuser')->whereNumber('id')->name('petits_boulots.refuser');
+            Route::put('reponses/{id}/terminer', 'terminer')->whereNumber('id')->name('petits_boulots.terminer');
+            Route::put('reponses/{id}/annuler', 'annuler')->whereNumber('id')->name('petits_boulots.annuler');
+        });
+    });
+
 
     /* ------------------------------------------------------------------
      | 3. ROUTES ÉTUDIANT
@@ -180,6 +191,11 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         Route::get('recommandations', [\App\Http\Controllers\RecommandationController::class, 'index'])->name('recommandations');
         Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
         Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
+        // Lot A3.3 : répondre à un petit boulot (court message, CV facultatif), se désister si retenu
+        Route::post('petits-boulots/{id}/postuler', [\App\Http\Controllers\ReponsePetitBoulotController::class, 'postuler'])
+            ->whereNumber('id')->middleware('throttle:30,60')->name('petits_boulots.postuler');
+        Route::put('petits-boulots/candidatures/{id}/desister', [\App\Http\Controllers\ReponsePetitBoulotController::class, 'desister'])
+            ->whereNumber('id')->middleware('throttle:30,60')->name('petits_boulots.desister');
 
         // Profil étudiant (le profil appartient toujours à l'utilisateur connecté)
         Route::get('profile', [ProfileController::class, 'index'])->name('profile.show');
