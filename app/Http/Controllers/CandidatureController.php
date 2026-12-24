@@ -167,9 +167,9 @@ class CandidatureController extends Controller
             return response()->json(['message' => "Cette offre n'existe pas ou n'est plus disponible."], 404);
         }
 
-        // Nouvelle règle : impossible de postuler à une offre expirée
-        if ($offre->estExpiree()) {
-            return response()->json(['message' => 'Cette offre est expirée, les candidatures sont closes.'], 422);
+        // Lot 2.1 : candidatures closes (date limite passée, clôture manuelle ou offre expirée)
+        if ($offre->candidaturesCloses()) {
+            return response()->json(['message' => 'Les candidatures sont closes pour cette offre.'], 422);
         }
 
         // Lot A3.3 : un petit boulot a son propre formulaire (court message, CV facultatif)
@@ -408,6 +408,10 @@ class CandidatureController extends Controller
         // et une acceptation annulée est définitive
         if ($candidature->status === Candidature::STATUS_ANNULEE && $nouveau !== Candidature::STATUS_VUE) {
             return response()->json(['message' => "L'acceptation de cette candidature a été annulée : la décision est définitive."], 422);
+        }
+        // Lot 2.1 : le candidat a reçu la réponse automatique, la candidature est close
+        if ($candidature->status === Candidature::STATUS_CLOTUREE && $nouveau !== Candidature::STATUS_VUE) {
+            return response()->json(['message' => "Cette candidature est close : le candidat a reçu une réponse automatique faute de réponse à temps."], 422);
         }
         if ($candidature->status === Candidature::STATUS_ACCEPTEE && $nouveau !== Candidature::STATUS_ACCEPTEE
             && $nouveau !== Candidature::STATUS_VUE) {

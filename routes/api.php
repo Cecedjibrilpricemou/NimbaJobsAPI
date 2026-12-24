@@ -230,6 +230,8 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         Route::get('offre/{id}', [OffreController::class, 'show'])->whereNumber('id')->name('offres.show');
         Route::put('offre/{id}', [OffreController::class, 'update'])->whereNumber('id')->name('offres.update');
         Route::delete('offre/{id}', [OffreController::class, 'destroy'])->whereNumber('id')->name('offres.destroy');
+        // Lot 2.1 : clôturer les candidatures (définitif)
+        Route::post('offre/{id}/cloturer', [OffreController::class, 'cloturer'])->whereNumber('id')->name('offres.cloturer');
         Route::get('afficher/offre/{id}', [OffreController::class, 'afficher'])->whereNumber('id')->name('offres.afficher');
 
         // Traitement des candidatures reçues
@@ -265,6 +267,8 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         Route::get('entrepriseoffre', [AuthController::class, 'nombreOffresPubliees'])->name('entreprise.stats.offres_legacy');
         Route::get('entreprise/me/offres/count', [OffreController::class, 'countMyOffres'])->name('entreprise.stats.offres');
         Route::get('entreprise/me/candidatures/count', [OffreController::class, 'countMyCandidatures'])->name('entreprise.stats.candidatures');
+        // Lot 2.1 : candidatures sans réponse depuis plus de 10 jours (alerte du tableau de bord)
+        Route::get('entreprise/me/candidatures/en-retard', [OffreController::class, 'candidaturesEnRetard'])->name('entreprise.stats.en_retard');
         Route::get('entreprise/me/candidatures/validees/count', [OffreController::class, 'countValidatedCandidatures'])->name('entreprise.stats.validees');
         Route::get('entreprise/me/candidatures/refusees/count', [OffreController::class, 'countRefusedCandidatures'])->name('entreprise.stats.refusees');
     });

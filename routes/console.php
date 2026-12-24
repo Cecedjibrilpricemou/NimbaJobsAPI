@@ -47,6 +47,13 @@ Artisan::command('identites:purger {--jours=90}', function () {
 // Emails en échec définitif : conservés 7 jours pour diagnostic, puis supprimés
 \Illuminate\Support\Facades\Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:30');
 
+// Lot 2.1 : clôture des candidatures, réponses automatiques aux candidats sans réponse
+Artisan::command('candidatures:cloturer', function () {
+    $r = \App\Services\RespectCandidat::traiter();
+    $this->info("{$r['entreprises_prevenues']} entreprise(s) prévenue(s), {$r['reponses_auto']} réponse(s) automatique(s), {$r['petits_boulots']} petit(s) boulot(s) clos.");
+})->purpose('Clôture des candidatures et réponses automatiques aux candidats sans réponse');
+\Illuminate\Support\Facades\Schedule::command('candidatures:cloturer')->hourly()->withoutOverlapping();
+
 // Alertes email : nouvelles offres correspondant au profil, une fois par jour
 Artisan::command('alertes:envoyer', function () {
     $n = \App\Services\AlertesOffres::envoyer();

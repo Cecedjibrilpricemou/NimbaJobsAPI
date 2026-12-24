@@ -80,8 +80,10 @@ class Offre extends Model
 
         $couverture = array_values(array_unique($donnees['couverture'] ?? []));
 
+        // Lot 2.1 : pour une bourse, la date de fin est la date limite de candidature
         return [...$donnees, 'salaire' => null, 'salaire_max' => null, 'salaire_periode' => null, 'remuneration' => null,
-                'devise' => null, 'mode_travail' => 'sur_site', 'couverture' => $couverture ?: null];
+                'devise' => null, 'mode_travail' => 'sur_site', 'couverture' => $couverture ?: null,
+                'date_limite_candidature' => $donnees['date_fin'] ?? null];
     }
 
     /** Lot Confiance : rémunération affichée (montant, à négocier, non rémunéré pour un stage) */
@@ -177,6 +179,9 @@ class Offre extends Model
      */
     protected $hidden = ['moderation_motif', 'signaux_acceptes', 'moderation_decide_par', 'auteur'];
 
+    /** Lot 2.1 : état des candidatures, calculé pour le front */
+    protected $appends = ['candidatures_closes', 'limite_candidature'];
+
     /** Valeur par défaut aussi en mémoire (sinon null juste après un create) */
     protected $attributes = ['moderation' => self::MODERATION_PUBLIEE];
 
@@ -203,6 +208,7 @@ class Offre extends Model
         'duree',
         'date_fin',
         'date_debut',
+        'date_limite_candidature', // lot 2.1 : facultative, à défaut la date de début
         // Lot A3.2 : petits boulots (user_id n'est jamais rempli depuis une requête)
         'categorie',
         'quartier',
@@ -221,6 +227,9 @@ class Offre extends Model
         return [
             'date_debut' => 'date:Y-m-d',
             'date_fin'   => 'date:Y-m-d',
+            'date_limite_candidature' => 'date:Y-m-d',
+            'cloturee_le' => 'datetime',
+            'cloture_notifiee_le' => 'datetime',
             'salaire'    => 'decimal:2',
             'salaire_max' => 'decimal:2',
             'couverture' => 'array',
@@ -371,6 +380,58 @@ class Offre extends Model
         }
 
         return $aujourdhui->gt($fin) ? self::STATUT_EXPIRE : self::STATUT_EN_COURS;
+    }
+
+    /**
+     * Lot 2.1 : dernier jour pour postuler (date limite, sinon date de début).
+     * Null pour un petit boulot (ouvert jusqu'à l'heure de son début) ou sans date.
+     */
+    public function limiteCandidature(): ?Carbon
+    {
+        if ($this->estPetitBoulot()) {
+            return null;
+        }
+        // Bourse : la date de fin est la date limite (la date de début est l'ouverture)
+        $jour = $this->type === 'bourse' ? $this->date_fin : ($this->date_limite_candidature ?? $this->date_debut);
+        return $jour ? Carbon::parse($jour)->endOfDay() : null;
+    }
+
+    /**
+     * Lot 2.1 : moment où les candidatures ont été closes (null si elles sont ouvertes) :
+     * clôture manuelle, date limite passée, début du petit boulot ou offre expirée.
+     */
+    public function dateCloture(): ?Carbon
+    {
+        $dates = [];
+        if ($this->cloturee_le) {
+            $dates[] = $this->cloturee_le->copy();
+        }
+        if ($this->estPetitBoulot()) {
+            if ($this->debut_le && $this->debut_le->lte(now())) {
+                $dates[] = $this->debut_le->copy();
+            }
+        } elseif (($limite = $this->limiteCandidature()) && $limite->lt(now())) {
+            $dates[] = $limite;
+        }
+        if (!$dates && $this->estExpiree()) {
+            $dates[] = $this->date_fin ? Carbon::parse($this->date_fin)->endOfDay() : now();
+        }
+        return $dates ? min($dates) : null;
+    }
+
+    public function candidaturesCloses(): bool
+    {
+        return $this->dateCloture() !== null;
+    }
+
+    public function getCandidaturesClosesAttribute(): bool
+    {
+        return $this->candidaturesCloses();
+    }
+
+    public function getLimiteCandidatureAttribute(): ?string
+    {
+        return $this->limiteCandidature()?->toDateString();
     }
 
     /** Raccourci : l'offre accepte-t-elle encore des candidatures ? */
