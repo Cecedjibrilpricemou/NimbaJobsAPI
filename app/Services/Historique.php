@@ -34,6 +34,7 @@ class Historique
         'equipe' => 'Équipe',
         'abonnement' => 'Abonnement',
         'profil' => 'Profil de l\'entreprise',
+        'bureau' => 'Bureau',
         'connexion' => 'Connexions',
     ];
 
@@ -79,6 +80,13 @@ class Historique
         'entretien_autre_creneau' => ['candidatures', 'Autre créneau demandé par la personne candidate'],
         'visio_terminee' => ['candidatures', 'Entretien en visio terminé'],
         'competences_confirmees' => ['stages', 'Compétences confirmées'],
+        // Lot 8.1 : NimbaJobs Bureau
+        'bureau_client_cree' => ['bureau', 'Client ajouté'],
+        'bureau_client_modifie' => ['bureau', 'Client modifié'],
+        'bureau_client_supprime' => ['bureau', 'Client supprimé'],
+        'bureau_dossier_cree' => ['bureau', 'Dossier créé'],
+        'bureau_dossier_modifie' => ['bureau', 'Dossier modifié'],
+        'bureau_dossier_statut' => ['bureau', 'Statut du dossier changé'],
         'note_modifiee' => ['candidatures', 'Note interne modifiée'],
         'note_supprimee' => ['candidatures', 'Note interne retirée'],
         'modele_cree' => ['candidatures', 'Modèle de message créé'],

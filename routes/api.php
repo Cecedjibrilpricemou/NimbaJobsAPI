@@ -327,6 +327,20 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::put('entreprise/me/membres/{id}', [\App\Http\Controllers\MembreController::class, 'modifier'])->whereNumber('id')->name('membres.modifier');
         Route::post('entreprise/me/membres/{id}/retirer', [\App\Http\Controllers\MembreController::class, 'retirer'])->whereNumber('id')->name('membres.retirer');
         Route::put('entreprise/me/membres/{id}/lecture-seule', [\App\Http\Controllers\MembreController::class, 'lectureSeule'])->whereNumber('id')->name('membres.lecture_seule');
+        // Lot 8.1 : NimbaJobs Bureau, clients et dossiers (droits « bureau » / « bureau_gerer »)
+        Route::prefix('bureau')->group(function () {
+            Route::get('clients', [\App\Http\Controllers\BureauClientController::class, 'index'])->name('bureau.clients');
+            Route::get('clients/{id}', [\App\Http\Controllers\BureauClientController::class, 'show'])->whereNumber('id')->name('bureau.clients.show');
+            Route::get('dossiers', [\App\Http\Controllers\BureauDossierController::class, 'index'])->name('bureau.dossiers');
+            Route::get('dossiers/{id}', [\App\Http\Controllers\BureauDossierController::class, 'show'])->whereNumber('id')->name('bureau.dossiers.show');
+            Route::middleware('throttle:240,60,bureau')->group(function () {
+                Route::post('clients', [\App\Http\Controllers\BureauClientController::class, 'store'])->name('bureau.clients.creer');
+                Route::put('clients/{id}', [\App\Http\Controllers\BureauClientController::class, 'update'])->whereNumber('id')->name('bureau.clients.modifier');
+                Route::delete('clients/{id}', [\App\Http\Controllers\BureauClientController::class, 'destroy'])->whereNumber('id')->name('bureau.clients.supprimer');
+                Route::post('dossiers', [\App\Http\Controllers\BureauDossierController::class, 'store'])->name('bureau.dossiers.creer');
+                Route::put('dossiers/{id}', [\App\Http\Controllers\BureauDossierController::class, 'update'])->whereNumber('id')->name('bureau.dossiers.modifier');
+            });
+        });
         // Lot 5.1 : historique d'activité (lecture seule)
         Route::get('entreprise/me/historique', [\App\Http\Controllers\HistoriqueController::class, 'index'])->name('historique.index');
         Route::get('entreprise/me/historique/export', [\App\Http\Controllers\HistoriqueController::class, 'exporter'])->middleware('throttle:20,60,historique-export')->name('historique.export');
