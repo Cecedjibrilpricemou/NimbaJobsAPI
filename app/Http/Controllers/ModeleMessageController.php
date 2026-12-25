@@ -24,6 +24,8 @@ class ModeleMessageController extends Controller
                 ->get(['id', 'nom', 'statut', 'texte']),
             'limite' => self::limite($entreprise),
             'variables' => ModeleMessage::VARIABLES,
+            // Valeur de {entreprise}, remplacée dans le navigateur
+            'entreprise' => $entreprise->nom_entreprise,
         ]);
     }
 

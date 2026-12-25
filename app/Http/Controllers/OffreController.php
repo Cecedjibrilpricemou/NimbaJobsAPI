@@ -256,6 +256,8 @@ public function index()
         if (!$offre) {
             return response()->json(['message' => "Impossible de voir une offre qui ne vous appartient pas."], 404);
         }
+        // Lot 6.1 : le formulaire verrouille « CV anonyme » dès la première candidature
+        $offre->loadCount('candidatures');
 
         return response()->json($offre->rafraichirStatut(), 200);
     }

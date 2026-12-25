@@ -160,7 +160,8 @@ class RecrutementEquipeTest extends TestCase
         $this->postJson('/api/entreprise/me/modeles-messages', ['nom' => 'Accord', 'statut' => 'acceptee', 'texte' => 'Bienvenue'])->assertCreated();
         $this->postJson('/api/entreprise/me/modeles-messages', ['nom' => 'Quatrième', 'statut' => 'acceptee', 'texte' => 'Non'])
             ->assertStatus(422)->assertJsonPath('code', 'limite_modeles');
-        $this->getJson('/api/entreprise/me/modeles-messages')->assertOk()->assertJsonCount(3, 'modeles')->assertJsonPath('limite', 3);
+        $this->getJson('/api/entreprise/me/modeles-messages')->assertOk()->assertJsonCount(3, 'modeles')->assertJsonPath('limite', 3)
+            ->assertJsonPath('entreprise', 'Atelier test');
 
         // Avec un pass : jusqu'à 20
         $admin = User::create(['email' => 'admin@exemple.com', 'password' => Str::random(16), 'role' => 'admin']);
@@ -201,6 +202,7 @@ class RecrutementEquipeTest extends TestCase
         $this->getJson("/api/candidature/{$c->id}/lettre")->assertForbidden();
 
         // L'option ne se retire plus une fois des candidatures reçues
+        $this->getJson("/api/offre/{$offre->id}")->assertOk()->assertJsonPath('cv_anonyme', true)->assertJsonPath('candidatures_count', 1);
         $this->putJson("/api/offre/{$offre->id}", [
             'titre' => 'Caissier', 'description' => 'Tenue de la caisse', 'duree' => '6 mois', 'pays' => 'Guinée',
             'mode_travail' => 'sur_site', 'location' => 'Conakry', 'type' => 'emploi', 'remuneration' => 'a_negocier',
