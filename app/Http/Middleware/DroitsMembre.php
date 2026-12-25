@@ -38,7 +38,7 @@ class DroitsMembre
         'entreprise.parametre.update' => 'profil', 'pro.dossier.update' => 'profil', 'pro.dossier.soumettre' => 'profil',
         'pro.dossier.deposer' => 'profil', 'pro.dossier.supprimer' => 'profil',
         'membres.index' => 'membres', 'membres.inviter' => 'membres', 'membres.renvoyer' => 'membres', 'membres.modifier' => 'membres',
-        'membres.retirer' => 'membres', 'membres.lecture_seule' => 'membres',
+        'membres.retirer' => 'membres', 'membres.lecture_seule' => 'membres', 'membres.passation' => 'membres',
         'roles.creer' => 'membres', 'roles.modifier' => 'membres', 'roles.supprimer' => 'membres',
         'historique.index' => 'historique', 'historique.export' => 'historique',
         'entreprise.abonnement' => 'abonnement', 'entreprise.demandes.store' => 'abonnement', 'entreprise.demandes.paiement' => 'abonnement',
@@ -54,6 +54,8 @@ class DroitsMembre
         // Lot 8.3 : cocher une tâche = « voir » (le contrôleur vérifie « gérer » ou la personne à qui elle est confiée)
         'bureau.taches' => 'bureau', 'bureau.modeles' => 'bureau', 'bureau.taches.cocher' => 'bureau',
         'bureau.taches.creer' => 'bureau_gerer', 'bureau.taches.modifier' => 'bureau_gerer', 'bureau.taches.supprimer' => 'bureau_gerer',
+        // Lot 9 : chacun déclare ses absences (le contrôleur vérifie le droit « membres » pour les autres) ; tableau du patron
+        'bureau.absences' => 'bureau', 'bureau.absences.declarer' => 'bureau', 'bureau.absences.annuler' => 'bureau', 'bureau.tableau' => 'membres',
         'bureau.modeles.creer' => 'bureau_gerer', 'bureau.modeles.modifier' => 'bureau_gerer', 'bureau.modeles.supprimer' => 'bureau_gerer',
     ];
 

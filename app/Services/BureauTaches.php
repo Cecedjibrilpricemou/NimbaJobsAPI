@@ -153,14 +153,28 @@ class BureauTaches
     public static function rappeler(): int
     {
         $limite = today()->addDay()->toDateString();
-        $parPersonne = BureauTache::with(['dossier:id,numero,titre', 'entreprise:id,nom_entreprise,statut,user_id'])
+        $toutes = BureauTache::with(['dossier:id,numero,titre', 'entreprise:id,nom_entreprise,statut,user_id,contact'])
             ->whereNull('fait_le')->whereNotNull('assigne_id')->whereNotNull('echeance')->whereDate('echeance', '<=', $limite)
-            ->orderBy('echeance')->get()->groupBy('assigne_id');
+            ->orderBy('echeance')->get()
+            ->filter(fn ($t) => $t->entreprise?->statut === 'valider' && Bureau::estDeLEquipe($t->entreprise, (int) $t->assigne_id));
+
+        // Lot 9 : personne absente aujourd'hui = pas de rappel ; ses tâches vont à qui la remplace
+        $absences = \App\Models\Absence::le()->get()->keyBy(fn ($a) => "{$a->entreprise_id}-{$a->user_id}");
+        $parPersonne = [];
+        foreach ($toutes as $t) {
+            $absence = $absences["{$t->entreprise_id}-{$t->assigne_id}"] ?? null;
+            if (!$absence) {
+                $parPersonne[$t->assigne_id][] = $t;
+            } elseif ($absence->remplacant_id && Bureau::estDeLEquipe($t->entreprise, $absence->remplacant_id)
+                && !isset($absences["{$t->entreprise_id}-{$absence->remplacant_id}"])) {
+                $t->setAttribute('pour', collect(Bureau::equipe($t->entreprise))->firstWhere('id', $t->assigne_id)['nom'] ?? null);
+                $parPersonne[$absence->remplacant_id][] = $t;
+            }
+        }
 
         $envoyes = 0;
         foreach ($parPersonne as $userId => $taches) {
-            $taches = $taches->filter(fn ($t) => $t->entreprise?->statut === 'valider'
-                && Bureau::estDeLEquipe($t->entreprise, (int) $userId));
+            $taches = collect($taches)->sortBy(fn ($t) => $t->echeance->toDateString())->values();
             $user = User::find($userId);
             if ($taches->isEmpty() || !$user?->email) continue;
             // Un seul rappel par personne et par jour
@@ -169,7 +183,8 @@ class BureauTaches
 
             $lignes = $taches->take(10)->map(function ($t) {
                 $quand = $t->echeance->isToday() ? 'aujourd\'hui' : ($t->echeance->isTomorrow() ? 'demain' : 'en retard depuis le ' . $t->echeance->format('d/m'));
-                return "• {$t->titre}" . ($t->dossier ? " ({$t->dossier->libelle()})" : '') . " : {$quand}";
+                $pour = $t->getAttribute('pour') ? " [pour {$t->getAttribute('pour')}, en absence aujourd'hui]" : '';
+                return "• {$t->titre}" . ($t->dossier ? " ({$t->dossier->libelle()})" : '') . " : {$quand}{$pour}";
             })->values()->all();
             if ($taches->count() > 10) $lignes[] = 'Et ' . ($taches->count() - 10) . ' autre(s) tâche(s).';
             try {
