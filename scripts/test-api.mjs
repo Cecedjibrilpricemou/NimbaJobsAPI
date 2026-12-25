@@ -496,6 +496,13 @@ console.log('--- Lot 5.2 : historique (formule, export, contrôle admin)');
   intacte ? ok++ : ko++; console.log(`${intacte ? '✅' : '❌'} Chaîne intacte (${v.body?.lignes_verifiees} lignes)`);
 }
 
+console.log('--- Nos formules : tarifs publics');
+{
+  const tarifs = check('Tarifs publics (sans connexion)', await call('GET', '/public/tarifs'), 200);
+  const sansNumeros = Array.isArray(tarifs.body?.formules) && tarifs.body.formules.length === 3 && !('paiement' in (tarifs.body ?? {}));
+  sansNumeros ? ok++ : ko++; console.log(`${sansNumeros ? '✅' : '❌'} 3 formules, sans numéros de paiement`);
+}
+
 console.log('--- Lot 3.2 : mise en avant « À la une »');
 {
   const corpsUne = { ...LIEU, titre: `Offre à la une ${t}`, description: 'Offre pour tester la mise en avant', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin };

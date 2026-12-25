@@ -175,6 +175,33 @@ class Premium
         ];
     }
 
+    /**
+     * Lot « Nos formules » : tarifs et avantages pour le site public.
+     * Sans les numéros de paiement (visibles seulement une fois connecté).
+     */
+    public static function tarifsPublics(): array
+    {
+        $t = self::tarifs();
+        $p = ParametresSite::tous();
+        $avantages = fn (string $formule) => [
+            'formule' => $formule,
+            'offres_ouvertes' => $formule === 'gratuit' ? self::LIMITE_GRATUIT : null, // null = illimité
+            'membres' => Membres::LIMITES[$formule],
+            'historique_jours' => $formule === 'gratuit' ? Historique::JOURS_GRATUIT : null, // null = tout
+            'export_historique' => $formule !== 'gratuit',
+            'credits_par_mois' => $formule === 'gratuit' ? 0 : (int) ($p["credits_par_mois_{$formule}"] ?? 0),
+            'roles_personnalises' => true,
+        ];
+        return [
+            'formules' => array_map($avantages, ['gratuit', ...self::FORMULES]),
+            'pass' => $t['pass'],
+            'packs' => $t['packs'],
+            'devise' => $t['devise'],
+            'validite_credits_mois' => $t['validite_credits_mois'],
+            'operateurs' => ['orange_money' => !empty($t['paiement']['orange_money']), 'mtn' => !empty($t['paiement']['mtn'])],
+        ];
+    }
+
     /* ------------------------------------------------------------------
      | Demandes (entreprise)
      * ------------------------------------------------------------------ */

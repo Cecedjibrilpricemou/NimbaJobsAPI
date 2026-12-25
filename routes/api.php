@@ -94,6 +94,8 @@ Route::get('public/entreprises/{id}', [OffreController::class, 'entreprisePubliq
 // Point 5 : vérification publique d'une attestation de stage (code imprimé sur le PDF)
 Route::get('public/attestations/{code}', [\App\Http\Controllers\StageController::class, 'verifier'])
     ->where('code', '[A-Za-z0-9-]{12,16}')->middleware('throttle:30,1')->name('public.attestations');
+// Lot « Nos formules » : tarifs et avantages pour le site public (sans numéros de paiement)
+Route::get('public/tarifs', \App\Http\Controllers\TarifsController::class)->middleware('throttle:60,1,tarifs')->name('public.tarifs');
 // Inscription candidat : suggestions d'universités déjà saisies (saisie libre, toute l'Afrique)
 Route::get('public/etablissements', [ProfileController::class, 'suggestionsEtablissements'])->middleware('throttle:60,1')->name('public.etablissements');
 
