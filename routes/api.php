@@ -166,6 +166,8 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
     // Téléchargement du CV (PDF) : étudiant auteur, entreprise de l'offre, admin
     Route::get('candidature/{id}/cv', [CandidatureController::class, 'telechargerCv'])->whereNumber('id')->name('candidatures.cv');
     Route::get('candidature/{id}/lettre', [CandidatureController::class, 'telechargerLettre'])->whereNumber('id')->name('candidatures.lettre');
+    // Lot 6.2 : invitation calendrier de l'entretien (candidat, entreprise de l'offre, admin)
+    Route::get('candidature/{id}/entretien.ics', [CandidatureController::class, 'entretienIcs'])->whereNumber('id')->name('candidatures.entretien_ics');
 
     // Lot Confiance : signaler une offre (une fois par personne)
     Route::post('offres/{id}/signaler', [\App\Http\Controllers\SignalementController::class, 'signaler'])
@@ -200,6 +202,9 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::get('recommandations', [\App\Http\Controllers\RecommandationController::class, 'index'])->name('recommandations');
         Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
         Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
+        // Lot 6.2 : confirmer l'entretien ou proposer un autre créneau
+        Route::put('candidature/{id}/entretien/reponse', [CandidatureController::class, 'repondreEntretien'])->whereNumber('id')
+            ->middleware('throttle:20,60,entretien-reponse')->name('etudiant.entretien.reponse');
         // Lot A3.3 : répondre à un petit boulot (court message, CV facultatif), se désister si retenu
         Route::post('petits-boulots/{id}/postuler', [\App\Http\Controllers\ReponsePetitBoulotController::class, 'postuler'])
             ->whereNumber('id')->middleware('throttle:30,60')->name('petits_boulots.postuler');
