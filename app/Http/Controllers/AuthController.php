@@ -87,6 +87,12 @@ class AuthController extends Controller
         ->latest()
         ->get();
 
+    // Lot 2.2 : réactivité (taux et délai de réponse) pour la colonne et le filtre « Ne répond pas »
+    $scores = \App\Services\Reactivite::pourPlusieurs($entreprises->pluck('entreprise.id')->filter()->values()->all());
+    $entreprises->each(function ($u) use ($scores) {
+        $u->reactivite = $u->entreprise ? ($scores[$u->entreprise->id] ?? null) : null;
+    });
+
     return response()->json([
         'status' => 'success',
         'liste_des_entreprises' => $entreprises
