@@ -45,7 +45,11 @@ class CvController extends Controller
         $profil = $this->profil($request);
         if (!$profil) return $this->sansProfil();
 
-        $profil->update(ContenuCv::nettoyer($request->validate(ContenuCv::regles(), ContenuCv::messages())));
+        $valide = ContenuCv::nettoyer($request->validate(ContenuCv::regles(), ContenuCv::messages()));
+        if (in_array($valide['cv_modele'], \App\Services\Plus::MODELES_CV, true) && !\App\Services\Plus::estPlus($request->user()->id)) {
+            return response()->json(['message' => 'Ce modèle est compris dans Plus.', 'errors' => ['cv_modele' => ['Ce modèle est compris dans Plus.']]], 422);
+        }
+        $profil->update($valide);
 
         return response()->json(['message' => 'CV enregistré.']);
     }
@@ -56,7 +60,7 @@ class CvController extends Controller
         if (!$profil) return $this->sansProfil();
 
         $brouillon = ContenuCv::nettoyer($request->validate(ContenuCv::regles(), ContenuCv::messages()));
-        $donnees = ContenuCv::pourModele($profil, $request->user(), $brouillon);
+        $donnees = ContenuCv::pourModele($profil, $request->user(), $brouillon, true);
 
         return response(view('cv.' . $donnees['cv_modele'], $donnees)->render(), 200, [
             'Content-Type' => 'text/html; charset=UTF-8',

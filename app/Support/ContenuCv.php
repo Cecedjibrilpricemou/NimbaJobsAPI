@@ -12,7 +12,7 @@ use App\Models\User;
  */
 class ContenuCv
 {
-    public const MODELES = ['classique', 'moderne'];
+    public const MODELES = ['classique', 'moderne', 'elegant']; // lot 11.2 : « elegant » réservé à Plus
     public const NIVEAUX_LANGUE = ['Notions', 'Intermédiaire', 'Courant', 'Bilingue', 'Langue maternelle'];
 
     private const MOIS = '/^\d{4}-(0[1-9]|1[0-2])$/';
@@ -92,7 +92,7 @@ class ContenuCv
     }
 
     /** Données envoyées au modèle Blade (profil + sections, éventuellement un brouillon non enregistré) */
-    public static function pourModele(Profile $profil, User $user, ?array $brouillon = null): array
+    public static function pourModele(Profile $profil, User $user, ?array $brouillon = null, bool $apercu = false): array
     {
         $sections = $brouillon ?? [
             'experiences' => $profil->experiences ?? [],
@@ -101,6 +101,10 @@ class ContenuCv
             'liens' => $profil->liens ?? [],
             'cv_modele' => $profil->cv_modele ?? 'classique',
         ];
+        // Lot 11.2 : modèle Plus visible en aperçu ; sans Plus, le PDF revient au modèle classique
+        if (!$apercu && in_array($sections['cv_modele'], \App\Services\Plus::MODELES_CV, true) && !\App\Services\Plus::estPlus($user->id)) {
+            $sections['cv_modele'] = 'classique';
+        }
 
         // Expériences et formations : les plus récentes d'abord
         usort($sections['experiences'], fn ($a, $b) => strcmp(($b['en_cours'] ?? false) ? '9999' : ($b['fin'] ?? $b['debut']), ($a['en_cours'] ?? false) ? '9999' : ($a['fin'] ?? $a['debut'])));
