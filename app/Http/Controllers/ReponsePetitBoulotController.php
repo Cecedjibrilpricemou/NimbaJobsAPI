@@ -173,7 +173,7 @@ class ReponsePetitBoulotController extends Controller
             ->update(['status' => Candidature::STATUS_VUE, 'vue_le' => now()]);
 
         $reponses = $offre->candidatures()
-            ->with(['user:id,email', 'user.profile:id,user_id,prenom,nom,ville,telephone,type_profil'])
+            ->with(['user:id,email', 'user.profile:id,user_id,prenom,nom,ville,telephone,type_profil,competences'])
             ->oldest()->get();
 
         return response()->json([
@@ -288,11 +288,21 @@ class ReponsePetitBoulotController extends Controller
                 . $offre->debut_le->timezone(config('app.timezone'))->format('d/m/Y \à H\hi') . '.'], 422);
         }
 
+        // Lot 7.1 : compétences confirmées (3 au plus) et recommandation, facultatives
+        $max = \App\Models\ExperienceVerifiee::MAX_COMPETENCES_PETIT_BOULOT;
+        $confirmation = $request->validate(\App\Services\ExperiencesVerifiees::regles($max) + ['recommande' => 'sometimes|nullable|boolean'],
+            \App\Services\ExperiencesVerifiees::messages($max));
+
         $candidature->update(['status' => Candidature::STATUS_TERMINEE, 'terminee_le' => now()]);
+        $experience = \App\Services\ExperiencesVerifiees::depuisPetitBoulot($candidature->fresh(['offre.entreprise', 'user.profile']),
+            $confirmation['competences'] ?? [], array_key_exists('recommande', $confirmation) && $confirmation['recommande'] !== null ? (bool) $confirmation['recommande'] : null);
 
         $candidat = $candidature->user;
         $this->email($candidat?->email, $candidat?->profile?->prenom, "Mission terminée : {$offre->titre}", 'Mission terminée, merci !', [
             "{$offre->nomRecruteur()} a marqué le petit boulot « {$offre->titre} » comme terminé.",
+            ...($experience ? [$experience->competences
+                ? 'Compétences confirmées : ' . implode(', ', $experience->competences) . '. Elles apparaissent dans votre profil avec le badge « Vérifié par NimbaJobs ».'
+                : 'Cette expérience apparaît dans votre profil avec le badge « Vérifié par NimbaJobs ».'] : []),
             'Merci pour votre aide. Retrouvez d\'autres petits boulots dans votre espace.',
         ], 'Voir les offres', '/dashboardetudiant/offres');
 
@@ -410,6 +420,8 @@ class ReponsePetitBoulotController extends Controller
             'message_publieur' => $c->message_entreprise,
             'retenue_le' => $c->retenue_le?->toIso8601String(),
             'terminee_le' => $c->terminee_le?->toIso8601String(),
+            // Lot 7.1 : compétences à cocher au moment de « Terminé »
+            'competences_proposees' => $c->status === Candidature::STATUS_RETENUE ? \App\Services\ExperiencesVerifiees::proposees($c->user) : [],
             'annulee_le' => $c->annulee_le?->toIso8601String(),
             'annulee_par' => $c->annulee_par,
             'motif_annulation' => $c->motif_annulation,

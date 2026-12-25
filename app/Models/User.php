@@ -141,5 +141,11 @@ public function candidatures()
     return $this->hasMany(Candidature::class);
 }
 
+/** Lot 7.1 : expériences vérifiées (fin de dossier ou de petit boulot) */
+public function experiencesVerifiees()
+{
+    return $this->hasMany(ExperienceVerifiee::class)->orderByDesc('fin')->orderByDesc('id');
+}
+
 
 }

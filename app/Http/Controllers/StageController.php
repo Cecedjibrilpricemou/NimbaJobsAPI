@@ -200,7 +200,9 @@ class StageController extends Controller
 
         $criteres = array_keys($stage->criteres());
         $avecEvaluation = (bool) $criteres;
-        $regles = ['date_fin_effective' => ['required', 'date', 'after_or_equal:' . $stage->date_debut->toDateString(), 'before_or_equal:today']];
+        $regles = ['date_fin_effective' => ['required', 'date', 'after_or_equal:' . $stage->date_debut->toDateString(), 'before_or_equal:today']]
+            // Lot 7.1 : compétences confirmées (facultatif)
+            + \App\Services\ExperiencesVerifiees::regles(\App\Models\ExperienceVerifiee::MAX_COMPETENCES);
         if ($avecEvaluation) {
             $regles += ['appreciation' => 'required|string|max:1500', 'recommande' => 'required|boolean'];
             foreach ($criteres as $c) $regles["notes.$c"] = 'required|integer|between:1,4';
@@ -211,7 +213,7 @@ class StageController extends Controller
             'date_fin_effective.after_or_equal' => "La date de fin réelle doit suivre le début du {$periode}.",
             'notes.*.required' => 'Notez chaque critère.',
             'appreciation.required' => 'Écrivez une appréciation générale.',
-        ]);
+        ] + \App\Services\ExperiencesVerifiees::messages(\App\Models\ExperienceVerifiee::MAX_COMPETENCES));
 
         $evaluation = null;
         if ($avecEvaluation) {
@@ -229,12 +231,16 @@ class StageController extends Controller
         ]);
 
         $stage->load('offre', 'entreprise.user', 'etudiant.profile');
+        $experience = \App\Services\ExperiencesVerifiees::depuisStage($stage, $donnees['competences'] ?? []);
         $attestation = $stage->libelle('attestation');
         DossierStage::versEtudiant($stage, "Votre {$attestation} est disponible", "Votre {$periode} est terminé : votre {$attestation} est prête", [
             $avecEvaluation
                 ? "{$stage->entreprise->nom_entreprise} a évalué votre {$periode} « {$stage->offre->titre} »."
                 : "{$stage->entreprise->nom_entreprise} a clôturé votre contrat « {$stage->offre->titre} ».",
             "Téléchargez votre {$attestation} : elle porte un code que tout recruteur peut vérifier en ligne.",
+            ...($experience ? [$experience->competences
+                ? 'Compétences confirmées par l\'entreprise : ' . implode(', ', $experience->competences) . '. Elles apparaissent dans votre profil avec le badge « Vérifié par NimbaJobs ».'
+                : 'Cette expérience apparaît dans votre profil avec le badge « Vérifié par NimbaJobs ».'] : []),
             "Aidez les prochains candidats : donnez votre avis sur {$stage->entreprise->nom_entreprise} depuis votre dossier (il est publié sans votre nom).",
         ], 'Voir mon dossier');
 
@@ -357,6 +363,9 @@ class StageController extends Controller
             'peut_evaluer' => $s->statut === Stage::EN_COURS && $s->date_debut !== null && !$s->date_debut->isFuture(),
             'date_fin_effective' => $s->date_fin_effective?->toDateString(),
             'evaluation' => $s->evaluation,
+            // Lot 7.1 : compétences à cocher à la clôture (celles du profil) et compétences confirmées
+            'competences_proposees' => $role === 'entreprise' ? \App\Services\ExperiencesVerifiees::proposees($s->etudiant) : [],
+            'competences_confirmees' => \App\Models\ExperienceVerifiee::where('source', 'stage')->where('source_id', $s->id)->value('competences') ?? [],
             'evalue_le' => $s->evalue_le?->toIso8601String(),
             'attestation_code' => Stage::formaterCode($s->attestation_code),
             'annule_le' => $s->annule_le?->toIso8601String(),

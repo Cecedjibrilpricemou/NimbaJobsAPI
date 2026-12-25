@@ -56,10 +56,17 @@ class EnregistrerHistorique
         return $reponse;
     }
 
+    /** Identifiant de la route ({id} ou {stage}, lié ou non à un modèle) */
+    private function idRoute(Request $request): int
+    {
+        $param = $request->route('id') ?? $request->route('stage');
+        return (int) ($param instanceof \Illuminate\Database\Eloquent\Model ? $param->getKey() : $param);
+    }
+
     /** État avant l'action */
     private function avant(string $route, Request $request, Entreprise $entreprise): array
     {
-        $id = (int) ($request->route('id') ?? $request->route('stage'));
+        $id = $this->idRoute($request);
         return match (true) {
             in_array($route, ['offres.update', 'offres.destroy', 'offres.cloturer', 'entreprise.a_la_une.mettre', 'petits_boulots.update', 'petits_boulots.destroy'], true)
                 => ($o = Offre::where('entreprise_id', $entreprise->id)->find($id)) ? ['objet' => $o->titre] : [],
@@ -81,7 +88,7 @@ class EnregistrerHistorique
 
     private function noter(string $route, Request $request, Entreprise $entreprise, array $avant, User $user): void
     {
-        $id = (int) ($request->route('id') ?? $request->route('stage'));
+        $id = $this->idRoute($request);
         $objet = $avant['objet'] ?? null;
         $details = [];
         $action = match ($route) {

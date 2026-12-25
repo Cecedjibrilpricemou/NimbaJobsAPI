@@ -210,6 +210,9 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::get('recommandations', [\App\Http\Controllers\RecommandationController::class, 'index'])->name('recommandations');
         Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
         Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
+        // Lot 7.1 : expériences vérifiées (masquer ou afficher, jamais modifier)
+        Route::get('experiences-verifiees', [\App\Http\Controllers\ExperienceVerifieeController::class, 'index'])->name('etudiant.experiences');
+        Route::put('experiences-verifiees/{id}', [\App\Http\Controllers\ExperienceVerifieeController::class, 'masquer'])->whereNumber('id')->name('etudiant.experiences.masquer');
         // Lot 6.2 : confirmer l'entretien ou proposer un autre créneau
         Route::put('candidature/{id}/entretien/reponse', [CandidatureController::class, 'repondreEntretien'])->whereNumber('id')
             ->middleware('throttle:20,60,entretien-reponse')->name('etudiant.entretien.reponse');

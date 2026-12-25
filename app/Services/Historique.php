@@ -78,6 +78,7 @@ class Historique
         'entretien_confirme' => ['candidatures', 'Entretien confirmé par la personne candidate'],
         'entretien_autre_creneau' => ['candidatures', 'Autre créneau demandé par la personne candidate'],
         'visio_terminee' => ['candidatures', 'Entretien en visio terminé'],
+        'competences_confirmees' => ['stages', 'Compétences confirmées'],
         'note_modifiee' => ['candidatures', 'Note interne modifiée'],
         'note_supprimee' => ['candidatures', 'Note interne retirée'],
         'modele_cree' => ['candidatures', 'Modèle de message créé'],
