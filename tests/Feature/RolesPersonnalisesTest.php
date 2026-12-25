@@ -167,7 +167,8 @@ class RolesPersonnalisesTest extends TestCase
         $this->creerRole('Publication', ['offres'], $adminEquipe->fresh())->assertCreated();
 
         // Un membre qui gère l'équipe sans publier ne crée pas de rôle « offres »
-        $equipe = collect($this->creerRole('Équipe', ['membres', 'candidatures'])->json('roles'))->firstWhere('libelle', 'Équipe');
+        // (Lot 8.1 : le Lecteur voit aussi le Bureau, d'où « bureau » pour pouvoir inviter un Lecteur)
+        $equipe = collect($this->creerRole('Équipe', ['membres', 'candidatures', 'bureau'])->json('roles'))->firstWhere('libelle', 'Équipe');
         $gestionnaire = $this->membre('equipe@exemple.com', $equipe['valeur']);
         $this->creerRole('Publieur', ['offres'], $gestionnaire)->assertStatus(422)->assertJson(['message' => 'Vous ne pouvez pas donner plus de droits que les vôtres.']);
         $this->actingAs($gestionnaire->fresh(), 'api')->postJson('/api/entreprise/me/membres', ['email' => 'r@exemple.com', 'prenom' => 'R', 'nom' => 'S', 'role' => 'recruteur'])
