@@ -432,6 +432,32 @@ console.log('--- Lot 4.1 : membres et rôles');
   check('Membre retiré -> connexion refusée', await call('POST', '/login', { body: { email: emailMembre, password: 'MotDePasse123', espace: 'pro' } }), 403);
 }
 
+console.log('--- Lot 4.2 : rôles personnalisés');
+{
+  check('Étudiant -> créer un rôle refusé', await call('POST', '/entreprise/me/roles', { token: tEtu, body: { nom: 'Rôle', permissions: ['offres'] } }), 403);
+  check('Créer un rôle sans permission -> refusé', await call('POST', '/entreprise/me/roles', { token: tEnt, body: { nom: `Vide ${t}`, permissions: [] } }), 422);
+  check('Créer un rôle au nom réservé -> refusé', await call('POST', '/entreprise/me/roles', { token: tEnt, body: { nom: 'Recruteur', permissions: ['offres'] } }), 422);
+  const cree = check('Créer le rôle « Chargé RH » (Décider)', await call('POST', '/entreprise/me/roles', { token: tEnt, body: { nom: `Chargé RH ${t}`, permissions: ['decider'] } }), 201);
+  const role = (cree.body?.roles ?? []).find((r) => r.personnalise && r.libelle === `Chargé RH ${t}`);
+  const lie = JSON.stringify(role?.permissions) === JSON.stringify(['candidatures', 'decider']);
+  lie ? ok++ : ko++; console.log(`${lie ? '✅' : '❌'} « Décider » coche aussi « Voir les candidatures »`);
+  const emailRh = `rh.${t}@test.gn`;
+  check('Inviter un membre avec le rôle personnalisé', await call('POST', '/entreprise/me/membres', { token: tEnt, body: { email: emailRh, prenom: 'Mariama', nom: 'Sow', role: role?.valeur } }), 201);
+  const jeton = dernierLienInvitation(emailRh);
+  check('Accepter l\'invitation', await call('POST', `/public/invitations/${jeton}`, { body: { password: 'MotDePasse123', password_confirmation: 'MotDePasse123', cgu: true } }), 200);
+  const cx = await connecter('Membre (rôle personnalisé) -> connexion', { email: emailRh, password: 'MotDePasse123', espace: 'pro' });
+  const tRh = cx.body?.access_token;
+  cx.body?.droits?.libelle_role === `Chargé RH ${t}` ? ok++ : ko++; console.log(`${cx.body?.droits?.libelle_role === `Chargé RH ${t}` ? '✅' : '❌'} Connexion : libellé du rôle personnalisé`);
+  check('Rôle sans « offres » -> publier refusé', await call('POST', '/offre', { token: tRh, body: { titre: 'Essai' } }), 403);
+  check('Supprimer un rôle encore donné -> refusé', await call('DELETE', `/entreprise/me/roles/${role?.id}`, { token: tEnt }), 422);
+  check('Modifier le rôle (ajout « offres »)', await call('PUT', `/entreprise/me/roles/${role?.id}`, { token: tEnt, body: { nom: `Chargé RH ${t}`, permissions: ['decider', 'offres'] } }), 200);
+  const droits = (await call('GET', '/entreprise/me/droits', { token: tRh })).body;
+  droits?.permissions?.includes('offres') ? ok++ : ko++; console.log(`${droits?.permissions?.includes('offres') ? '✅' : '❌'} Modification appliquée tout de suite`);
+  const idRh = ((await call('GET', '/entreprise/me/membres', { token: tEnt })).body?.membres ?? []).find((m) => m.email === emailRh)?.id;
+  check('Retirer le membre', await call('POST', `/entreprise/me/membres/${idRh}/retirer`, { token: tEnt }), 200);
+  check('Supprimer le rôle (plus donné)', await call('DELETE', `/entreprise/me/roles/${role?.id}`, { token: tEnt }), 200);
+}
+
 console.log('--- Lot 3.2 : mise en avant « À la une »');
 {
   const corpsUne = { ...LIEU, titre: `Offre à la une ${t}`, description: 'Offre pour tester la mise en avant', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin };

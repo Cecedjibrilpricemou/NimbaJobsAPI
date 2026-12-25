@@ -3,12 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Membre;
+use App\Models\RoleEntreprise;
 use App\Services\Membres;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 
-/** Lot 4.1 — membres d'un compte entreprise : page « Membres », invitation, droits */
+/** Lot 4.1 — membres d'un compte entreprise : page « Membres », invitation, droits. Lot 4.2 — rôles personnalisés */
 class MembreController extends Controller
 {
     /** Droits de la personne connectée (menu et boutons du front) */
@@ -28,10 +29,13 @@ class MembreController extends Controller
             'email' => ['required', 'email', 'max:255'],
             'prenom' => ['required', 'string', 'max:80'],
             'nom' => ['required', 'string', 'max:80'],
-            'role' => ['required', Rule::in(array_keys(Membres::ROLES))],
+            'role' => ['required', 'string', 'max:30'],
         ], ['email.required' => "Indiquez l'email de la personne.", 'email.email' => "Cet email n'est pas valide.",
-            'prenom.required' => 'Indiquez le prénom.', 'nom.required' => 'Indiquez le nom.', 'role.in' => 'Choisissez un rôle.']);
+            'prenom.required' => 'Indiquez le prénom.', 'nom.required' => 'Indiquez le nom.', 'role.required' => 'Choisissez un rôle.']);
         $entreprise = Auth::user()->entreprise;
+        if ($refus = $this->refusRole($entreprise, $donnees['role'])) {
+            return $refus;
+        }
         $resultat = Membres::inviter($entreprise, Auth::user(), $donnees);
         if ($resultat === 'limite') {
             $limite = Membres::limite($entreprise);
@@ -57,7 +61,10 @@ class MembreController extends Controller
     public function modifier(Request $request, string $id)
     {
         $membre = $this->membre($id);
-        $role = $request->validate(['role' => ['required', Rule::in(array_keys(Membres::ROLES))]], ['role.in' => 'Choisissez un rôle.'])['role'];
+        $role = $request->validate(['role' => ['required', 'string', 'max:30']], ['role.required' => 'Choisissez un rôle.'])['role'];
+        if ($refus = $this->refusRole($membre->entreprise, $role)) {
+            return $refus;
+        }
         if ($membre->user_id === Auth::id()) {
             return response()->json(['message' => 'Vous ne pouvez pas changer votre propre rôle.'], 422);
         }
@@ -65,7 +72,68 @@ class MembreController extends Controller
             return response()->json(['message' => "Cette personne n'est plus membre."], 422);
         }
         $membre->update(['role' => $role]);
-        return response()->json(['message' => "Rôle de {$membre->prenom} {$membre->nom} : " . Membres::ROLES[$role]['libelle'] . '.', ...Membres::liste($membre->entreprise)]);
+        return response()->json(['message' => "Rôle de {$membre->prenom} {$membre->nom} : " . Membres::libelleRole($membre) . '.', ...Membres::liste($membre->entreprise)]);
+    }
+
+    /* ----- Lot 4.2 : rôles personnalisés ----- */
+
+    public function creerRole(Request $request)
+    {
+        $donnees = $this->validerRole($request);
+        $entreprise = Auth::user()->entreprise;
+        $resultat = Membres::enregistrerRole($entreprise, Auth::user(), $donnees['nom'], $donnees['permissions']);
+        if (is_string($resultat)) {
+            return response()->json(['message' => $resultat], 422);
+        }
+        return response()->json(['message' => "Rôle « {$resultat->nom} » créé.", ...Membres::liste($entreprise)], 201);
+    }
+
+    public function modifierRole(Request $request, string $id)
+    {
+        $role = $this->roleEntreprise($id);
+        $donnees = $this->validerRole($request);
+        $resultat = Membres::enregistrerRole($role->entreprise, Auth::user(), $donnees['nom'], $donnees['permissions'], $role);
+        if (is_string($resultat)) {
+            return response()->json(['message' => $resultat], 422);
+        }
+        return response()->json(['message' => "Rôle « {$resultat->nom} » enregistré : les membres qui l'ont reçoivent ces droits tout de suite.",
+            ...Membres::liste($role->entreprise)]);
+    }
+
+    public function supprimerRole(string $id)
+    {
+        $role = $this->roleEntreprise($id);
+        $entreprise = $role->entreprise;
+        if ($refus = Membres::supprimerRole($role, Auth::user())) {
+            return response()->json(['message' => $refus], 422);
+        }
+        return response()->json(['message' => "Rôle « {$role->nom} » supprimé.", ...Membres::liste($entreprise)]);
+    }
+
+    private function validerRole(Request $request): array
+    {
+        return $request->validate([
+            'nom' => ['required', 'string', 'min:2', 'max:40'],
+            'permissions' => ['present', 'array'],
+            'permissions.*' => ['string', Rule::in(array_keys(Membres::PERMISSIONS))],
+        ], ['nom.required' => 'Donnez un nom au rôle.', 'nom.min' => 'Le nom doit contenir au moins 2 caractères.',
+            'nom.max' => 'Le nom ne doit pas dépasser 40 caractères.', 'permissions.*.in' => 'Permission inconnue.']);
+    }
+
+    private function roleEntreprise(string $id): RoleEntreprise
+    {
+        return RoleEntreprise::where('entreprise_id', Auth::user()->entreprise->id)->findOrFail($id);
+    }
+
+    /** Rôle inconnu, ou plus de droits que ceux de l'auteur : réponse 422 */
+    private function refusRole(\App\Models\Entreprise $entreprise, string $valeur)
+    {
+        $role = Membres::role($entreprise, $valeur);
+        if (!$role) {
+            return response()->json(['message' => 'Choisissez un rôle.', 'errors' => ['role' => ['Choisissez un rôle.']]], 422);
+        }
+        $refus = Membres::refusDonner(Auth::user(), $role['permissions']);
+        return $refus ? response()->json(['message' => $refus, 'errors' => ['role' => [$refus]]], 422) : null;
     }
 
     public function retirer(string $id)
@@ -111,7 +179,7 @@ class MembreController extends Controller
             return response()->json(['message' => "Cette invitation n'est plus valable. Demandez à l'entreprise de vous en renvoyer une."], 410);
         }
         return response()->json(['entreprise' => $membre->entreprise->nom_entreprise, 'email' => $membre->email, 'prenom' => $membre->prenom,
-            'nom' => $membre->nom, 'libelle_role' => Membres::ROLES[$membre->role]['libelle'] ?? $membre->role,
+            'nom' => $membre->nom, 'libelle_role' => Membres::libelleRole($membre),
             'expire_le' => $membre->jeton_expire_le, 'compte_existant' => $membre->user_id !== null]);
     }
 
