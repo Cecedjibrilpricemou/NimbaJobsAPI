@@ -42,6 +42,8 @@ class Profile extends Model
         }
         // Lot 6.1 : offre en « CV anonyme », identité cachée jusqu'à l'entretien
         \App\Services\Anonymat::appliquer($candidatures);
+        // Lot 7.1 : expériences vérifiées non masquées
+        \App\Services\ExperiencesVerifiees::pourRecruteur($candidatures);
     }
 
     public function user()
