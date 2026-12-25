@@ -82,6 +82,8 @@ class AuthController extends Controller
     // d'inscription. Sans le statut, l'admin ne pouvait pas savoir quelles
     // entreprises attendaient sa validation.
     $entreprises = User::where('role', 'entreprise')
+        // Lot 4.1 : les membres invités ne sont pas des entreprises
+        ->whereDoesntHave('membre')
         ->with(['entreprise:id,user_id,nom_entreprise,contact,secteur_activite,localisation,pays,statut'])
         ->select('id', 'email', 'role', 'created_at')
         ->latest()
@@ -195,6 +197,12 @@ class AuthController extends Controller
             return response()->json(['error' => $message, 'espace_attendu' => $espaceDuCompte], 403);
         }
 
+        // Lot 4.1 : membre retiré (ou invitation pas encore acceptée)
+        if ($user->role === 'entreprise' && !$user->getRelationValue('entreprise') && $user->membre && !$user->membreActif()) {
+            Auth::logout();
+            return response()->json(['error' => "Votre accès à l'espace de cette entreprise a été retiré.", 'acces_retire' => true], 403);
+        }
+
         if ($user->role === 'entreprise' && !$user->entreprise) {
             Auth::logout();
             return response()->json(['error' => 'Compte entreprise incomplet. Contactez l\'administrateur.'], 403);
@@ -297,6 +305,8 @@ class AuthController extends Controller
             'email' => $user->email,
             // Entreprise : "valider" donne accès à l'espace pro, sinon seulement à "Mon dossier"
             'statut_entreprise' => $user->role === 'entreprise' ? $user->entreprise?->statut : null,
+            // Lot 4.1 : rôle et permissions dans l'entreprise (propriétaire ou membre)
+            'droits' => $user->role === 'entreprise' && $user->entreprise ? \App\Services\Membres::droits($user) : null,
             // Nouvelle version des conditions (ou compte créé avant) : à accepter
             'cgu_a_accepter' => $user->cgu_version !== Conditions::VERSION,
         ], 200);

@@ -575,7 +575,7 @@ public function countMyOffres()
     }
 
     // 🔍 Récupère l'entreprise liée à l'utilisateur connecté
-    $entreprise = Entreprise::where('user_id', $user->id)->first();
+    $entreprise = $user->entreprise;
 
     if (!$entreprise) {
         return response()->json([
@@ -605,7 +605,7 @@ public function countMyCandidatures()
     }
 
     // Récupère l'entreprise liée à l'utilisateur
-    $entreprise = Entreprise::where('user_id', $user->id)->first();
+    $entreprise = $user->entreprise;
 
     if (!$entreprise) {
         return response()->json([
@@ -638,7 +638,7 @@ public function countValidatedCandidatures()
     }
 
     // 🔍 Récupère l'entreprise liée à l'utilisateur
-    $entreprise = Entreprise::where('user_id', $user->id)->first();
+    $entreprise = $user->entreprise;
 
     if (!$entreprise) {
         return response()->json([
@@ -672,7 +672,7 @@ public function countRefusedCandidatures()
     }
 
     // 🔍 Récupère l'entreprise liée à l'utilisateur
-    $entreprise = Entreprise::where('user_id', $user->id)->first();
+    $entreprise = $user->entreprise;
 
     if (!$entreprise) {
         return response()->json([

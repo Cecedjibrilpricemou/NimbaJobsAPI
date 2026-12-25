@@ -80,6 +80,32 @@ public function entreprise()
 {
     return $this->hasOne(Entreprise::class);
 }
+
+/**
+ * Lot 4.1 : un membre invité n'est pas propriétaire de l'entreprise ;
+ * « $user->entreprise » renvoie alors l'entreprise dont il est membre actif.
+ * Un membre retiré n'a plus d'entreprise : son accès est coupé.
+ */
+public function getEntrepriseAttribute()
+{
+    $propre = $this->getRelationValue('entreprise');
+    if ($propre || $this->role !== 'entreprise') {
+        return $propre;
+    }
+    return $this->membreActif()?->entreprise;
+}
+
+/** Lot 4.1 : fiche de membre (null pour un propriétaire ou un candidat) */
+public function membre()
+{
+    return $this->hasOne(Membre::class);
+}
+
+public function membreActif(): ?Membre
+{
+    $membre = $this->membre;
+    return $membre && $membre->statut === Membre::ACTIF ? $membre : null;
+}
 // profile
 public function profile()
 {
