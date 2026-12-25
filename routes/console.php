@@ -96,6 +96,13 @@ Artisan::command('alertes:envoyer', function () {
 })->purpose("Envoie aux candidats les nouvelles offres qui correspondent à leur profil");
 \Illuminate\Support\Facades\Schedule::command('alertes:envoyer')->dailyAt('07:15')->withoutOverlapping();
 
+// Lot 8.3 : rappel du matin des tâches du Bureau (un email groupé au plus par personne et par jour)
+Artisan::command('bureau:rappeler-taches', function () {
+    $n = \App\Services\BureauTaches::rappeler();
+    $this->info("{$n} rappel(s) de tâches mis en file d'envoi.");
+})->purpose('Envoie à chaque personne ses tâches en retard, du jour et du lendemain');
+\Illuminate\Support\Facades\Schedule::command('bureau:rappeler-taches')->dailyAt('07:00')->withoutOverlapping();
+
 /*
  * Point 10 — compte administrateur garanti : lancé au démarrage du conteneur
  * de l'API (deploy/entrypoint.d/60-admin.sh). Crée l'admin de ADMIN_EMAIL s'il

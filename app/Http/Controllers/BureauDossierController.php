@@ -67,17 +67,29 @@ class BureauDossierController extends Controller
         if ($refus = Bureau::refusOuverture($entreprise)) {
             return response()->json(['message' => $refus, 'limite_dossiers' => true], 422);
         }
-        $dossier = DB::transaction(function () use ($entreprise, $donnees) {
+        // Lot 8.3 : modèle facultatif (ses tâches sont créées dans le dossier)
+        $modele = null;
+        if ($cle = $request->validate(['modele' => ['sometimes', 'nullable', 'string', 'max:40']])['modele'] ?? null) {
+            [$modele, $refusModele] = \App\Services\BureauTaches::trouver($entreprise, $cle);
+            if (!$modele) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['modele' => $refusModele]);
+            }
+        }
+        $dossier = DB::transaction(function () use ($entreprise, $donnees, $modele) {
             $d = new BureauDossier(array_diff_key($donnees, ['statut' => true]));
             $d->entreprise_id = $entreprise->id;
             $d->numero = Bureau::prochainNumero($entreprise);
             $d->cree_par = Auth::id();
             $d->statut = BureauDossier::OUVERT;
             $d->save();
+            if ($modele) {
+                \App\Services\BureauTaches::appliquer($entreprise, $d, $modele, Auth::id());
+            }
             return $d;
         });
         $dossier->load('client:id,nom');
-        Historique::noter($entreprise, 'bureau_dossier_cree', $dossier->libelle(), $dossier->client ? ['client' => $dossier->client->nom] : []);
+        Historique::noter($entreprise, 'bureau_dossier_cree', $dossier->libelle(),
+            ($dossier->client ? ['client' => $dossier->client->nom] : []) + ($modele ? ['modele' => $modele['nom']] : []));
 
         return response()->json(['message' => 'Dossier créé.',
             'dossier' => self::resume($dossier, collect(Bureau::equipe($entreprise))->keyBy('id'))], 201);

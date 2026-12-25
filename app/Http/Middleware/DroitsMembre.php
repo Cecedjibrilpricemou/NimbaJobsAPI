@@ -51,6 +51,10 @@ class DroitsMembre
         'bureau.documents' => 'bureau', 'bureau.documents.telecharger' => 'bureau', 'bureau.corbeille' => 'bureau',
         'bureau.documents.ajouter' => 'bureau_gerer', 'bureau.documents.corbeille' => 'bureau_gerer', 'bureau.documents.restaurer' => 'bureau_gerer',
         'bureau.documents.supprimer' => 'bureau_gerer', 'bureau.liens.creer' => 'bureau_gerer', 'bureau.liens.desactiver' => 'bureau_gerer',
+        // Lot 8.3 : cocher une tâche = « voir » (le contrôleur vérifie « gérer » ou la personne à qui elle est confiée)
+        'bureau.taches' => 'bureau', 'bureau.modeles' => 'bureau', 'bureau.taches.cocher' => 'bureau',
+        'bureau.taches.creer' => 'bureau_gerer', 'bureau.taches.modifier' => 'bureau_gerer', 'bureau.taches.supprimer' => 'bureau_gerer',
+        'bureau.modeles.creer' => 'bureau_gerer', 'bureau.modeles.modifier' => 'bureau_gerer', 'bureau.modeles.supprimer' => 'bureau_gerer',
     ];
 
     /** Réservé au propriétaire : supprimer ou exporter le compte de l'entreprise */
