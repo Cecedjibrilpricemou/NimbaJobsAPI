@@ -76,10 +76,15 @@ class Bureau
     /** Personnes qui peuvent être responsables : le propriétaire et les membres actifs */
     public static function equipe(Entreprise $entreprise): array
     {
-        $equipe = [['id' => $entreprise->user_id, 'nom' => $entreprise->contact ?: 'Propriétaire', 'role' => 'Propriétaire']];
+        // Lot 9 : absence en cours (date de retour affichée à côté du nom)
+        $absents = \App\Models\Absence::where('entreprise_id', $entreprise->id)->le()->pluck('au', 'user_id');
+        $retour = fn ($id) => isset($absents[$id]) ? \Illuminate\Support\Carbon::parse($absents[$id])->toDateString() : null;
+        $equipe = [['id' => $entreprise->user_id, 'nom' => $entreprise->contact ?: 'Propriétaire', 'role' => 'Propriétaire',
+            'absent_jusqu_au' => $retour($entreprise->user_id)]];
         foreach (Membre::where('entreprise_id', $entreprise->id)->where('statut', Membre::ACTIF)->whereNotNull('user_id')
             ->orderBy('prenom')->get() as $m) {
-            $equipe[] = ['id' => $m->user_id, 'nom' => trim("{$m->prenom} {$m->nom}") ?: $m->email, 'role' => Membres::libelleRole($m)];
+            $equipe[] = ['id' => $m->user_id, 'nom' => trim("{$m->prenom} {$m->nom}") ?: $m->email, 'role' => Membres::libelleRole($m),
+                'absent_jusqu_au' => $retour($m->user_id)];
         }
         return $equipe;
     }

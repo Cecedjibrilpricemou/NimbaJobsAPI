@@ -136,7 +136,18 @@ class MembreController extends Controller
         return $refus ? response()->json(['message' => $refus, 'errors' => ['role' => [$refus]]], 422) : null;
     }
 
-    public function retirer(string $id)
+    /** Lot 9 : ce qu'une personne a encore en charge (avant son retrait) */
+    public function passation(string $id)
+    {
+        $membre = $this->membre($id);
+        $entreprise = $membre->entreprise;
+        return response()->json([
+            'a_reprendre' => $membre->user_id ? \App\Services\Passation::aReprendre($entreprise, $membre->user_id) : ['dossiers' => 0, 'taches' => 0],
+            'equipe' => array_values(array_filter(\App\Services\Bureau::equipe($entreprise), fn ($p) => $p['id'] !== $membre->user_id)),
+        ]);
+    }
+
+    public function retirer(Request $request, string $id)
     {
         $membre = $this->membre($id);
         if ($membre->user_id === Auth::id()) {
@@ -146,6 +157,22 @@ class MembreController extends Controller
             return response()->json(['message' => "Cette personne n'est plus membre."], 422);
         }
         $invitation = $membre->statut === Membre::INVITE;
+        // Lot 9 : passation obligatoire des dossiers en cours et des tâches à faire
+        $entreprise = $membre->entreprise;
+        if (!$invitation && $membre->user_id) {
+            $aReprendre = \App\Services\Passation::aReprendre($entreprise, $membre->user_id);
+            if (!\App\Services\Passation::vide($aReprendre)) {
+                $par = $request->input('reprendre_par');
+                if (!is_numeric($par) || (int) $par === $membre->user_id || !\App\Services\Bureau::estDeLEquipe($entreprise, (int) $par)) {
+                    return response()->json(['code' => 'passation_requise', 'a_reprendre' => $aReprendre,
+                        'message' => 'Choisissez qui reprend ses dossiers en cours et ses tâches avant de retirer cette personne.'], 422);
+                }
+                $faits = \App\Services\Passation::transferer($entreprise, $membre->user_id, (int) $par);
+                $nom = collect(\App\Services\Bureau::equipe($entreprise))->firstWhere('id', (int) $par)['nom'] ?? '';
+                \App\Services\Historique::noter($entreprise, 'passation', trim("{$membre->prenom} {$membre->nom}"),
+                    ['repris_par' => $nom, 'dossiers' => $faits['dossiers'], 'taches' => $faits['taches']]);
+            }
+        }
         Membres::retirer($membre, Auth::user());
         return response()->json(['message' => $invitation ? 'Invitation annulée.' : "{$membre->prenom} {$membre->nom} n'a plus accès à votre espace.",
             ...Membres::liste($membre->entreprise)]);
@@ -216,6 +243,12 @@ class MembreController extends Controller
         $membre = Membre::findOrFail($id);
         if ($membre->statut !== Membre::ACTIF) {
             return response()->json(['message' => "Cette personne n'a pas d'accès actif."], 422);
+        }
+        // Lot 9 : retrait par l'équipe de la plateforme, ce qui restait revient au propriétaire
+        if ($membre->user_id && !\App\Services\Passation::vide(\App\Services\Passation::aReprendre($membre->entreprise, $membre->user_id))) {
+            $faits = \App\Services\Passation::transferer($membre->entreprise, $membre->user_id, $membre->entreprise->user_id);
+            \App\Services\Historique::noter($membre->entreprise, 'passation', trim("{$membre->prenom} {$membre->nom}"),
+                ['repris_par' => 'Propriétaire', 'dossiers' => $faits['dossiers'], 'taches' => $faits['taches']], Auth::user());
         }
         Membres::retirer($membre, Auth::user(), $motif);
         \App\Services\Historique::noter($membre->entreprise, 'membre_retire', trim("{$membre->prenom} {$membre->nom}"), ['motif' => $motif], Auth::user());

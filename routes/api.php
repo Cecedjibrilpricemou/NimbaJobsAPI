@@ -332,6 +332,7 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         });
         Route::put('entreprise/me/membres/{id}', [\App\Http\Controllers\MembreController::class, 'modifier'])->whereNumber('id')->name('membres.modifier');
         Route::post('entreprise/me/membres/{id}/retirer', [\App\Http\Controllers\MembreController::class, 'retirer'])->whereNumber('id')->name('membres.retirer');
+        Route::get('entreprise/me/membres/{id}/passation', [\App\Http\Controllers\MembreController::class, 'passation'])->whereNumber('id')->name('membres.passation');
         Route::put('entreprise/me/membres/{id}/lecture-seule', [\App\Http\Controllers\MembreController::class, 'lectureSeule'])->whereNumber('id')->name('membres.lecture_seule');
         // Lot 8.1 : NimbaJobs Bureau, clients et dossiers (droits « bureau » / « bureau_gerer »)
         Route::prefix('bureau')->group(function () {
@@ -358,6 +359,9 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
                 Route::post('modeles', [\App\Http\Controllers\BureauModeleController::class, 'store'])->name('bureau.modeles.creer');
                 Route::put('modeles/{id}', [\App\Http\Controllers\BureauModeleController::class, 'update'])->whereNumber('id')->name('bureau.modeles.modifier');
                 Route::delete('modeles/{id}', [\App\Http\Controllers\BureauModeleController::class, 'destroy'])->whereNumber('id')->name('bureau.modeles.supprimer');
+                // Lot 9 : absences
+                Route::post('absences', [\App\Http\Controllers\EquipeBureauController::class, 'declarer'])->name('bureau.absences.declarer');
+                Route::delete('absences/{id}', [\App\Http\Controllers\EquipeBureauController::class, 'annuler'])->whereNumber('id')->name('bureau.absences.annuler');
                 Route::delete('dossiers/{id}/lien-depot', [\App\Http\Controllers\BureauDocumentController::class, 'desactiverLien'])->whereNumber('id')->name('bureau.liens.desactiver');
             });
             // Lot 8.2 : envoi de fichiers (10 Mo au plus chacun), compteur à part
@@ -367,6 +371,8 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
             Route::get('corbeille', [\App\Http\Controllers\BureauDocumentController::class, 'corbeille'])->name('bureau.corbeille');
             Route::get('taches', [\App\Http\Controllers\BureauTacheController::class, 'index'])->name('bureau.taches');
             Route::get('modeles', [\App\Http\Controllers\BureauModeleController::class, 'index'])->name('bureau.modeles');
+            Route::get('absences', [\App\Http\Controllers\EquipeBureauController::class, 'absences'])->name('bureau.absences');
+            Route::get('tableau', [\App\Http\Controllers\EquipeBureauController::class, 'tableau'])->name('bureau.tableau');
         });
         // Lot 5.1 : historique d'activité (lecture seule)
         Route::get('entreprise/me/historique', [\App\Http\Controllers\HistoriqueController::class, 'index'])->name('historique.index');
