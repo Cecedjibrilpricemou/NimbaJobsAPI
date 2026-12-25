@@ -50,6 +50,9 @@ class ParametresSite
         'prix_pro_12'         => [null, 'nullable|integer|min:0|max:1000000000'],
         'prix_entreprise_6'   => [null, 'nullable|integer|min:0|max:1000000000'],
         'prix_entreprise_12'  => [null, 'nullable|integer|min:0|max:1000000000'],
+        // Lot 11.2 : formule candidat Plus (null = pas en vente)
+        'prix_plus_3'         => [null, 'nullable|integer|min:0|max:1000000000'],
+        'prix_plus_12'        => [null, 'nullable|integer|min:0|max:1000000000'],
         'packs_credits'       => [[], 'present|array|max:6'], // [{credits, prix}]
         'credits_par_mois_pro'        => [2, 'required|integer|min:0|max:100'], // inclus dans le pass
         'credits_par_mois_entreprise' => [6, 'required|integer|min:0|max:100'],

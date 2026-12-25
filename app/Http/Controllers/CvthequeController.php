@@ -100,6 +100,7 @@ class CvthequeController extends Controller
             ->orderByDesc('experiences_verifiees_count')->orderByDesc('profiles.updated_at');
 
         $page = $requete->paginate(Cvtheque::PAR_PAGE, ['*'], 'page', $filtres['page'] ?? 1);
+        \App\Services\Plus::compterApparitions($page->getCollection()->pluck('user_id')->all());
         $contactes = CvthequeContact::where('entreprise_id', $entreprise->id)->whereIn('user_id', $page->getCollection()->pluck('user_id'))
             ->where('created_at', '>=', now()->subDays(Cvtheque::JOURS_ENTRE_CONTACTS))
             ->selectRaw('user_id, max(created_at) as le')->groupBy('user_id')->pluck('le', 'user_id');
