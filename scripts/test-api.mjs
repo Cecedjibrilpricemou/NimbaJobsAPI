@@ -401,6 +401,26 @@ console.log('--- Lot 3.1 : base premium (3 offres gratuites, crédits, pass)');
   const derniere = (await call('GET', '/entreprise/me/offres', { token: tEnt })).body?.find((o) => o.titre === corpsLim(4).titre)?.id;
   for (const id of [...idsLim, derniere].filter(Boolean)) await call('DELETE', `/offre/${id}`, { token: tEnt });
 }
+
+console.log('--- Lot 3.2 : mise en avant « À la une »');
+{
+  const corpsUne = { ...LIEU, titre: `Offre à la une ${t}`, description: 'Offre pour tester la mise en avant', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin };
+  const idUne = (await call('POST', '/offre', { token: tEnt, body: corpsUne })).body?.offre?.id;
+  const avant = (await call('GET', '/entreprise/me/a-la-une', { token: tEnt })).body;
+  check('Étudiant -> mettre une offre à la une refusé', await call('POST', `/entreprise/me/offres/${idUne}/a-la-une`, { token: tEtu }), 403);
+  const une = check('Mettre l\'offre à la une (2 crédits)', await call('POST', `/entreprise/me/offres/${idUne}/a-la-une`, { token: tEnt }), 201);
+  const pris = une.body?.offre?.a_la_une === true && une.body?.solde_credits === avant?.solde_credits - 2;
+  pris ? ok++ : ko++; console.log(`${pris ? '✅' : '❌'} Badge « À la une » et 2 crédits utilisés`);
+  const liste = (await call('GET', '/offre')).body ?? [];
+  liste[0]?.id === idUne ? ok++ : ko++; console.log(`${liste[0]?.id === idUne ? '✅' : '❌'} L'offre à la une est en tête de la liste`);
+  check('Remettre à la une une offre déjà à la une -> refusé', await call('POST', `/entreprise/me/offres/${idUne}/a-la-une`, { token: tEnt }), 422);
+  check('Entreprise -> retirer de la une (admin) refusé', await call('POST', `/admin/offres/${idUne}/retirer-une`, { token: tEnt, body: { motif: 'Essai de retrait' } }), 403);
+  check('Admin -> retirer de la une, crédits rendus', await call('POST', `/admin/offres/${idUne}/retirer-une`, { token: tAdm, body: { motif: 'Essai de retrait' } }), 200);
+  const apres = (await call('GET', '/entreprise/me/a-la-une', { token: tEnt })).body;
+  const rendu = apres?.solde_credits === avant?.solde_credits && apres?.places_prises === avant?.places_prises;
+  rendu ? ok++ : ko++; console.log(`${rendu ? '✅' : '❌'} Crédits rendus et place libérée`);
+  if (idUne) await call('DELETE', `/offre/${idUne}`, { token: tEnt });
+}
 check('Entreprise -> modifier ses paramètres', await call('POST', '/entreprise/parametre', { token: tEnt, body: {
   nom_entreprise: ent.nom_entreprise + ' SARL', localisation: 'Kaloum', linkedin: 'https://linkedin.com/company/test',
 } }), 200);

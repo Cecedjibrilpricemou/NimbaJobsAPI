@@ -49,6 +49,8 @@ public function index()
         ->get();
 
     $offres->each->rafraichirStatut();
+    // Lot 3.2 : offres « À la une » en tête (ordre stable : les plus récentes ensuite)
+    $offres = $offres->sortBy(fn ($o) => $o->estALaUne() ? 0 : 1)->values();
 
     $offres->transform(function ($offre) {
         return [
@@ -407,7 +409,10 @@ public function index()
 public function toutesLesOffresPaginees(Request $request)
 {
     // Lot Confiance : seulement les offres visibles (avant : toutes, même cachées)
-    $offres = Offre::with(['entreprise:id,nom_entreprise', ...Offre::AVEC_AUTEUR])->visibles()->latest()->paginate(4);
+    $offres = Offre::with(['entreprise:id,nom_entreprise', ...Offre::AVEC_AUTEUR])->visibles()
+        // Lot 3.2 : offres « À la une » en tête
+        ->orderByRaw('CASE WHEN a_la_une_jusqu_au > ? AND cloturee_le IS NULL THEN 0 ELSE 1 END', [now()])
+        ->latest()->paginate(4);
     $offres->getCollection()->each->rafraichirStatut(); // statut à jour, sans écriture
 
     return response()->json($offres);

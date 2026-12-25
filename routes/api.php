@@ -273,6 +273,9 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
 
         // Lot 3.1 : « Mon abonnement » (pass, crédits, paiement Mobile Money vérifié par l'admin)
         Route::get('entreprise/me/abonnement', [\App\Http\Controllers\AbonnementController::class, 'show'])->name('entreprise.abonnement');
+        // Lot 3.2 : mise en avant « À la une » (2 crédits, 7 jours, 3 places)
+        Route::get('entreprise/me/a-la-une', [\App\Http\Controllers\ALaUneController::class, 'places'])->name('entreprise.a_la_une');
+        Route::post('entreprise/me/offres/{id}/a-la-une', [\App\Http\Controllers\ALaUneController::class, 'mettre'])->whereNumber('id')->middleware('throttle:20,60')->name('entreprise.a_la_une.mettre');
         Route::middleware('throttle:20,60')->group(function () {
             Route::post('entreprise/me/demandes', [\App\Http\Controllers\AbonnementController::class, 'demander'])->name('entreprise.demandes.store');
             Route::post('entreprise/me/demandes/{id}/paiement', [\App\Http\Controllers\AbonnementController::class, 'declarer'])->whereNumber('id')->name('entreprise.demandes.paiement');
@@ -299,6 +302,7 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         Route::post('admin/entreprises/{userId}/credits', [\App\Http\Controllers\AbonnementAdminController::class, 'offrirCredits'])->whereNumber('userId')->name('admin.abonnement.credits');
         Route::post('admin/abonnements/{id}/prolonger', [\App\Http\Controllers\AbonnementAdminController::class, 'prolonger'])->whereNumber('id')->name('admin.abonnements.prolonger');
         Route::post('admin/abonnements/{id}/arreter', [\App\Http\Controllers\AbonnementAdminController::class, 'arreter'])->whereNumber('id')->name('admin.abonnements.arreter');
+        Route::post('admin/offres/{id}/retirer-une', [\App\Http\Controllers\ALaUneController::class, 'retirer'])->whereNumber('id')->name('admin.offres.retirer_une');
 
         // Lot A3.1 : pièces d'identité des particuliers (petits boulots)
         Route::get('admin/identites', [\App\Http\Controllers\IdentiteController::class, 'liste'])->name('admin.identites');

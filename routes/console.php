@@ -68,6 +68,13 @@ Artisan::command('abonnements:rappeler', function () {
 })->purpose('Prévient les entreprises dont le pass se termine');
 \Illuminate\Support\Facades\Schedule::command('abonnements:rappeler')->dailyAt('08:00')->withoutOverlapping();
 
+// Lot 3.2 : fin des mises en avant « À la une » (7 jours, ou offre plus ouverte)
+Artisan::command('a-la-une:terminer', function () {
+    $n = \App\Services\ALaUne::terminer();
+    $this->info("{$n} mise(s) en avant terminée(s).");
+})->purpose('Termine les mises en avant « À la une » arrivées au bout ou devenues inutiles');
+\Illuminate\Support\Facades\Schedule::command('a-la-une:terminer')->hourly()->withoutOverlapping();
+
 // Alertes email : nouvelles offres correspondant au profil, une fois par jour
 Artisan::command('alertes:envoyer', function () {
     $n = \App\Services\AlertesOffres::envoyer();

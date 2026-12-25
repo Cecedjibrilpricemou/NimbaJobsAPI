@@ -180,7 +180,7 @@ class Offre extends Model
     protected $hidden = ['moderation_motif', 'signaux_acceptes', 'moderation_decide_par', 'auteur'];
 
     /** Lot 2.1 : état des candidatures, calculé pour le front */
-    protected $appends = ['candidatures_closes', 'limite_candidature'];
+    protected $appends = ['candidatures_closes', 'limite_candidature', 'a_la_une'];
 
     /** Valeur par défaut aussi en mémoire (sinon null juste après un create) */
     protected $attributes = ['moderation' => self::MODERATION_PUBLIEE];
@@ -229,6 +229,7 @@ class Offre extends Model
             'date_fin'   => 'date:Y-m-d',
             'date_limite_candidature' => 'date:Y-m-d',
             'cloturee_le' => 'datetime',
+            'a_la_une_jusqu_au' => 'datetime',
             'cloture_notifiee_le' => 'datetime',
             'salaire'    => 'decimal:2',
             'salaire_max' => 'decimal:2',
@@ -427,6 +428,32 @@ class Offre extends Model
     public function getCandidaturesClosesAttribute(): bool
     {
         return $this->candidaturesCloses();
+    }
+
+    /**
+     * Lot 3.2 : offre « À la une » (mise en avant payée, pas finie, candidatures
+     * encore ouvertes, offre en ligne). Même règle que scopeOuvertesALaUne.
+     */
+    public function estALaUne(): bool
+    {
+        return $this->a_la_une_jusqu_au !== null && $this->a_la_une_jusqu_au->gt(now())
+            && ($this->moderation ?? self::MODERATION_PUBLIEE) === self::MODERATION_PUBLIEE
+            && !$this->estPetitBoulot() && !$this->candidaturesCloses();
+    }
+
+    public function getALaUneAttribute(): bool
+    {
+        return $this->estALaUne();
+    }
+
+    /** Lot 3.2 : offres dont les candidatures sont ouvertes (mêmes règles que dateCloture, hors petits boulots) */
+    public function scopeOuvertesALaUne($q)
+    {
+        $jour = now()->toDateString();
+        return $q->where('type', '!=', self::TYPE_PETIT_BOULOT)->whereNull('cloturee_le')->where('date_fin', '>=', $jour)
+            ->where(fn ($l) => $l->where('type', 'bourse')
+                ->orWhere('date_limite_candidature', '>=', $jour)
+                ->orWhere(fn ($d) => $d->whereNull('date_limite_candidature')->where(fn ($x) => $x->whereNull('date_debut')->orWhere('date_debut', '>=', $jour))));
     }
 
     public function getLimiteCandidatureAttribute(): ?string
