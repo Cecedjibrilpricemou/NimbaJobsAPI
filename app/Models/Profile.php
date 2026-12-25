@@ -33,6 +33,8 @@ class Profile extends Model
             'experiences' => 'array', 'formations' => 'array', 'langues' => 'array', 'liens' => 'array', 'cv_genere_le' => 'datetime',
             // Lot 11.1 : présent dans la CVthèque (choix du candidat)
             'cvtheque' => 'boolean', 'cvtheque_depuis' => 'datetime',
+            // Lot 12 : établissement choisi par le candidat (avec le code de l'établissement)
+            'etablissement_depuis' => 'datetime',
         ];
     }
 
