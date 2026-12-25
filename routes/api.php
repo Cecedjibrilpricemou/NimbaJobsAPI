@@ -104,6 +104,9 @@ Route::get('public/offres/{id}', [OffreController::class, 'publique'])->whereNum
 Route::post('public/offres/{id}/vue', [\App\Http\Controllers\StatistiquesOffreController::class, 'vue'])->whereNumber('id')->middleware('throttle:120,1,vues-offres')->name('public.offres.vue');
 // Lot 11.2 : suivi d'un parrainage Plus (chiffres seulement, lien secret remis à l'organisation)
 Route::get('public/parrainages/{jeton}', [\App\Http\Controllers\PlusController::class, 'suivi'])->where('jeton', '[A-Za-z0-9]{40}')->middleware('throttle:30,1,parrainage-suivi')->name('public.parrainage');
+// Lot 12 : rapport d'impact public et espace des établissements (lien secret, chiffres seulement)
+Route::get('public/impact', [\App\Http\Controllers\EtablissementController::class, 'impact'])->middleware('throttle:60,1,impact-public')->name('public.impact');
+Route::get('public/etablissements/{jeton}', [\App\Http\Controllers\EtablissementController::class, 'espace'])->where('jeton', '[A-Za-z0-9]{40}')->middleware('throttle:30,1,etablissement-espace')->name('public.etablissement');
 Route::get('public/entreprises/{id}', [OffreController::class, 'entreprisePublique'])->whereNumber('id')->name('public.entreprises.show');
 // Point 5 : vérification publique d'une attestation de stage (code imprimé sur le PDF)
 Route::get('public/attestations/{code}', [\App\Http\Controllers\StageController::class, 'verifier'])
@@ -228,6 +231,10 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::get('plus', [\App\Http\Controllers\PlusController::class, 'show'])->name('etudiant.plus');
         Route::post('plus/code', [\App\Http\Controllers\PlusController::class, 'code'])->middleware('throttle:10,60,plus-code')->name('etudiant.plus.code');
         Route::post('plus/demande', [\App\Http\Controllers\PlusController::class, 'demande'])->middleware('throttle:10,60,plus-demande')->name('etudiant.plus.demande');
+        // Lot 12 : établissement du candidat
+        Route::get('etablissement', [\App\Http\Controllers\EtablissementController::class, 'moi'])->name('etudiant.etablissement');
+        Route::put('etablissement', [\App\Http\Controllers\EtablissementController::class, 'rattacher'])->middleware('throttle:10,60,etablissement-code')->name('etudiant.etablissement.rattacher');
+        Route::delete('etablissement', [\App\Http\Controllers\EtablissementController::class, 'detacher'])->name('etudiant.etablissement.detacher');
         Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
         Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
         // Lot 7.1 : expériences vérifiées (masquer ou afficher, jamais modifier)
@@ -427,6 +434,11 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::post('admin/candidats/{userId}/plus', [\App\Http\Controllers\PlusAdminController::class, 'offrir'])->whereNumber('userId')->name('admin.plus.offrir');
         Route::post('admin/parrainages', [\App\Http\Controllers\PlusAdminController::class, 'creerParrainage'])->name('admin.parrainages.store');
         Route::put('admin/parrainages/{id}', [\App\Http\Controllers\PlusAdminController::class, 'modifierParrainage'])->whereNumber('id')->name('admin.parrainages.update');
+        // Lot 12 : établissements
+        Route::get('admin/etablissements', [\App\Http\Controllers\EtablissementAdminController::class, 'index'])->name('admin.etablissements');
+        Route::post('admin/etablissements', [\App\Http\Controllers\EtablissementAdminController::class, 'store'])->name('admin.etablissements.store');
+        Route::put('admin/etablissements/{id}', [\App\Http\Controllers\EtablissementAdminController::class, 'update'])->whereNumber('id')->name('admin.etablissements.update');
+        Route::post('admin/etablissements/{id}/nouveau-lien', [\App\Http\Controllers\EtablissementAdminController::class, 'nouveauLien'])->whereNumber('id')->name('admin.etablissements.lien');
         // Lot 3.1 : abonnements (demandes à vérifier, pass, crédits) ; {userId} = id du compte
         Route::get('admin/abonnements', [\App\Http\Controllers\AbonnementAdminController::class, 'index'])->name('admin.abonnements');
         Route::post('admin/demandes/{id}/valider', [\App\Http\Controllers\AbonnementAdminController::class, 'valider'])->whereNumber('id')->name('admin.demandes.valider');
