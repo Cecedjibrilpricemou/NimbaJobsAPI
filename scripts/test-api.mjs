@@ -333,6 +333,20 @@ msgSans ? ok++ : ko++; console.log(`${msgSans ? '✅' : '❌'} Message « progra
 const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
 check('Programmer l\'entretien', await call('PUT', `/candidature/${candId}/statut`, { token: tEnt, body: {
   status: 'entretien', date_entretien: `${demain} 10:00`, lieu_entretien: 'Siège, Kaloum' } }), 200);
+// Lot 6.2 : entretien en ligne (lien https), fichier calendrier, réponse de la personne candidate
+check('Entretien en ligne avec un lien http -> refusé', await call('PUT', `/candidature/${candId}/statut`, { token: tEnt, body: {
+  status: 'entretien', date_entretien: `${demain} 10:00`, mode_entretien: 'lien', lien_entretien: 'http://meet.exemple.com/x' } }), 422);
+check('Entretien en ligne (lien https, 45 min)', await call('PUT', `/candidature/${candId}/statut`, { token: tEnt, body: {
+  status: 'entretien', date_entretien: `${demain} 10:00`, mode_entretien: 'lien', lien_entretien: 'https://meet.exemple.com/x', duree_entretien: 45 } }), 200);
+{
+  const ics = await fetch(`${API}/candidature/${candId}/entretien.ics`, { headers: { Authorization: `Bearer ${tEtu}` } });
+  const texte = await ics.text();
+  const bon = ics.status === 200 && texte.includes('BEGIN:VCALENDAR') && texte.includes('URL:https://meet.exemple.com/x');
+  bon ? ok++ : ko++; console.log(`${bon ? '✅' : '❌'} Fichier calendrier de l'entretien (candidat)`);
+}
+check('Candidat -> autre créneau sans disponibilités refusé', await call('PUT', `/candidature/${candId}/entretien/reponse`, { token: tEtu, body: { reponse: 'autre_creneau' } }), 422);
+check('Candidat -> confirmer sa présence', await call('PUT', `/candidature/${candId}/entretien/reponse`, { token: tEtu, body: { reponse: 'confirme' } }), 200);
+check('Entreprise -> répondre à la place du candidat refusé', await call('PUT', `/candidature/${candId}/entretien/reponse`, { token: tEnt, body: { reponse: 'confirme' } }), 403);
 const avantEntretien = check('Accepter avant l\'heure de l\'entretien -> refusé', await call('PUT', `/validercandidatures/${candId}`, { token: tEnt }), 422);
 const msgAvant = String(avantEntretien.body?.message ?? '').includes('après l\'entretien du');
 msgAvant ? ok++ : ko++; console.log(`${msgAvant ? '✅' : '❌'} Message avec la date de l'entretien`);

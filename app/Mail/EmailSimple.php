@@ -5,6 +5,7 @@ namespace App\Mail;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
@@ -30,7 +31,16 @@ class EmailSimple extends Mailable implements ShouldQueue
         public ?string $libelleBouton = null,
         public ?string $lien = null,
         public ?string $encadre = null,
+        /** Lot 6.2 : invitation calendrier (.ics) jointe */
+        public ?string $ics = null,
     ) {}
+
+    public function attachments(): array
+    {
+        return $this->ics
+            ? [Attachment::fromData(fn () => $this->ics, 'entretien.ics')->withMime('text/calendar; charset=utf-8; method=PUBLISH')]
+            : [];
+    }
 
     public function envelope(): Envelope
     {
