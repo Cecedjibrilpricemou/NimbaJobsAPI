@@ -1,0 +1,41 @@
+# Lot 6.3 : serveur de visio LiveKit pour les entretiens « Sur NimbaJobs ».
+# Service Compose séparé dans Dokploy (voir deploy/README.md, section 5 ter).
+# Variables à saisir dans l'onglet Environment de Dokploy (jamais dans le dépôt) :
+#   LIVEKIT_API_KEY, LIVEKIT_API_SECRET, NIMBAJOBS_API
+# Ports à ouvrir sur le VPS : 7881/TCP (repli quand l'UDP est bloqué) et 7882/UDP.
+# Aucun enregistrement : le module d'enregistrement (egress) n'est pas installé.
+services:
+  nimbajobs-visio:
+    image: livekit/livekit-server:v1.13.11
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        logging:
+          level: info
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: true
+        room:
+          empty_timeout: 300
+          departure_timeout: 20
+          max_participants: 6
+        keys:
+          ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
+        webhook:
+          api_key: ${LIVEKIT_API_KEY}
+          urls:
+            - ${NIMBAJOBS_API}/api/livekit/webhook
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+    expose:
+      - "7880"
+    networks:
+      - dokploy-network
+
+networks:
+  dokploy-network:
+    external: true

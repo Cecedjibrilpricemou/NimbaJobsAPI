@@ -94,6 +94,25 @@ définitif sont gardés 7 jours (table `failed_jobs`) ; les renvoyer avec
 Le volume `fichiers` (pièces KYC, CV) est conservé entre les déploiements : l'inclure dans
 les sauvegardes du VPS (*Volume Backups* dans Dokploy).
 
+## 5 ter. Visio des entretiens (LiveKit)
+
+Service séparé : les entretiens « Sur NimbaJobs » passent par un serveur LiveKit sur le même VPS.
+Aucun enregistrement n'est possible (le module d'enregistrement n'est pas installé).
+
+1. **DNS** : ajouter un enregistrement **A** `visio` vers l'IP du VPS (sans toucher aux autres).
+2. **Pare-feu du VPS** (hPanel, puis pare-feu de Dokploy/ufw s'il est actif) : ouvrir
+   **7881/TCP** et **7882/UDP**. Rien d'autre (le 7881/TCP sert de repli quand l'UDP est bloqué).
+3. **Clés** : dans le terminal du VPS, `docker run --rm livekit/livekit-server:v1.13.11 generate-keys`
+   affiche une clé et un secret. Ne pas les copier ailleurs que dans Dokploy.
+4. *Create Service → Compose* : dépôt de l'API, branche `main`, fichier `deploy/livekit/docker-compose.yml`.
+   *Environment* : `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`,
+   `NIMBAJOBS_API=https://votre-domaine.com`.
+   *Domains* : service **nimbajobs-visio**, hôte `visio.votre-domaine.com`, chemin `/`, port **7880**, HTTPS activé.
+5. Dans l'*Environment* de l'API : `LIVEKIT_URL=wss://visio.votre-domaine.com` et les **mêmes**
+   `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET`, puis redéployer l'API.
+6. Vérifier : `https://visio.votre-domaine.com` répond « OK ». Tant que l'API n'a pas les trois
+   variables, le mode « Visio NimbaJobs » est refusé avec un message clair.
+
 ## 6. Front (application)
 
 *Create Service → Application* :
