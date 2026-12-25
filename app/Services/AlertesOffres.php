@@ -20,15 +20,22 @@ class AlertesOffres
 
     private const TYPES = ['stage' => 'Stage', 'emploi' => 'Emploi', 'alternance' => 'Alternance', 'freelance' => 'Freelance', 'bourse' => 'Bourse', 'petit_boulot' => 'Petit boulot'];
 
-    /** @return int nombre d'emails mis en file d'envoi */
-    public static function envoyer(): int
+    /**
+     * @param int[]|null $seulement lot 11.2 : limiter à ces candidats (Plus : alertes dans l'heure)
+     * @return int nombre d'emails mis en file d'envoi
+     */
+    public static function envoyer(?array $seulement = null): int
     {
+        if ($seulement === []) {
+            return 0;
+        }
         $envoyes = 0;
         $plateforme = ParametresSite::tous()['nom_plateforme'] ?? config('app.name');
         $front = rtrim((string) config('app.front_url'), '/');
 
         Profile::with('user:id,email,email_verified_at,role')
             ->where('alertes_email', true)
+            ->when($seulement !== null, fn ($q) => $q->whereIn('user_id', $seulement))
             ->whereHas('user', fn ($q) => $q->where('role', 'etudiant')->whereNotNull('email_verified_at'))
             ->chunkById(200, function ($profils) use (&$envoyes, $plateforme, $front) {
                 foreach ($profils as $profil) {
