@@ -512,6 +512,8 @@ public function mesOffres()
             // Lot 2.1 : candidatures sans réponse depuis plus de 10 jours
             'candidatures as candidatures_en_retard_count' => fn ($q) => self::enRetard($q),
         ])
+        // Lot 11.1 : vues de la page publique
+        ->withSum('vues as vues_total', 'vues')
         ->latest()
         ->get();
 
