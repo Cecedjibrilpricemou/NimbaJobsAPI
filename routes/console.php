@@ -96,6 +96,13 @@ Artisan::command('alertes:envoyer', function () {
 })->purpose("Envoie aux candidats les nouvelles offres qui correspondent à leur profil");
 \Illuminate\Support\Facades\Schedule::command('alertes:envoyer')->dailyAt('07:15')->withoutOverlapping();
 
+// Lot 11.2 : Plus reçoit les nouvelles offres dans l'heure (de 8 h à 21 h, heure de Conakry)
+Artisan::command('alertes:plus', function () {
+    $n = \App\Services\AlertesOffres::envoyer(\App\Services\Plus::utilisateurs());
+    $this->info("{$n} alerte(s) Plus mise(s) en file d'envoi.");
+})->purpose("Envoie dans l'heure les nouvelles offres aux candidats Plus");
+\Illuminate\Support\Facades\Schedule::command('alertes:plus')->hourlyAt(45)->between('8:00', '21:00')->timezone('Africa/Conakry')->withoutOverlapping();
+
 // Lot 8.3 : rappel du matin des tâches du Bureau (un email groupé au plus par personne et par jour)
 Artisan::command('bureau:rappeler-taches', function () {
     $n = \App\Services\BureauTaches::rappeler();

@@ -102,6 +102,8 @@ Route::get('offresafficher', [OffreController::class, 'toutesLesOffresPaginees']
 Route::get('public/offres/{id}', [OffreController::class, 'publique'])->whereNumber('id')->name('public.offres.show');
 // Lot 11.1 : le navigateur signale l'ouverture de l'offre (compteur de vues par jour)
 Route::post('public/offres/{id}/vue', [\App\Http\Controllers\StatistiquesOffreController::class, 'vue'])->whereNumber('id')->middleware('throttle:120,1,vues-offres')->name('public.offres.vue');
+// Lot 11.2 : suivi d'un parrainage Plus (chiffres seulement, lien secret remis à l'organisation)
+Route::get('public/parrainages/{jeton}', [\App\Http\Controllers\PlusController::class, 'suivi'])->where('jeton', '[A-Za-z0-9]{40}')->middleware('throttle:30,1,parrainage-suivi')->name('public.parrainage');
 Route::get('public/entreprises/{id}', [OffreController::class, 'entreprisePublique'])->whereNumber('id')->name('public.entreprises.show');
 // Point 5 : vérification publique d'une attestation de stage (code imprimé sur le PDF)
 Route::get('public/attestations/{code}', [\App\Http\Controllers\StageController::class, 'verifier'])
@@ -222,6 +224,10 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         // Lot 11.1 : figurer ou non dans la CVthèque, voir qui a contacté
         Route::get('cvtheque', [\App\Http\Controllers\CvthequeController::class, 'moi'])->name('etudiant.cvtheque');
         Route::put('cvtheque', [\App\Http\Controllers\CvthequeController::class, 'reglage'])->middleware('throttle:30,60,cvtheque-reglage')->name('etudiant.cvtheque.modifier');
+        // Lot 11.2 : formule Plus
+        Route::get('plus', [\App\Http\Controllers\PlusController::class, 'show'])->name('etudiant.plus');
+        Route::post('plus/code', [\App\Http\Controllers\PlusController::class, 'code'])->middleware('throttle:10,60,plus-code')->name('etudiant.plus.code');
+        Route::post('plus/demande', [\App\Http\Controllers\PlusController::class, 'demande'])->middleware('throttle:10,60,plus-demande')->name('etudiant.plus.demande');
         Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
         Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
         // Lot 7.1 : expériences vérifiées (masquer ou afficher, jamais modifier)
@@ -414,6 +420,13 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
      | modifier/supprimer n'importe quel compte (faille IDOR).
      * ------------------------------------------------------------------ */
     Route::middleware('admin')->group(function () {
+        // Lot 11.2 : Plus et parrainages
+        Route::get('admin/plus', [\App\Http\Controllers\PlusAdminController::class, 'index'])->name('admin.plus');
+        Route::post('admin/plus/{id}/valider', [\App\Http\Controllers\PlusAdminController::class, 'valider'])->whereNumber('id')->name('admin.plus.valider');
+        Route::post('admin/plus/{id}/refuser', [\App\Http\Controllers\PlusAdminController::class, 'refuser'])->whereNumber('id')->name('admin.plus.refuser');
+        Route::post('admin/candidats/{userId}/plus', [\App\Http\Controllers\PlusAdminController::class, 'offrir'])->whereNumber('userId')->name('admin.plus.offrir');
+        Route::post('admin/parrainages', [\App\Http\Controllers\PlusAdminController::class, 'creerParrainage'])->name('admin.parrainages.store');
+        Route::put('admin/parrainages/{id}', [\App\Http\Controllers\PlusAdminController::class, 'modifierParrainage'])->whereNumber('id')->name('admin.parrainages.update');
         // Lot 3.1 : abonnements (demandes à vérifier, pass, crédits) ; {userId} = id du compte
         Route::get('admin/abonnements', [\App\Http\Controllers\AbonnementAdminController::class, 'index'])->name('admin.abonnements');
         Route::post('admin/demandes/{id}/valider', [\App\Http\Controllers\AbonnementAdminController::class, 'valider'])->whereNumber('id')->name('admin.demandes.valider');
