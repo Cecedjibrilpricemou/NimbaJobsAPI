@@ -165,6 +165,16 @@ public function index()
         return response()->json(['message' => 'Cette offre existe déjà.'], 409);
     }
 
+    // Lot 3.1 : 3 offres ouvertes en même temps avec l'offre Gratuite ; au-delà, 1 crédit ou un pass
+    $avecCredit = false;
+    if ($user->role === 'entreprise' && \Carbon\Carbon::parse($validatedData['date_fin'])->endOfDay()->gte(now())) {
+        $verdict = \App\Services\Premium::verifierOuverture($entreprise, $request->boolean('utiliser_credit'));
+        if (!$verdict['ok']) {
+            return response()->json(\Illuminate\Support\Arr::except($verdict, ['ok']), 422);
+        }
+        $avecCredit = $verdict['credit'];
+    }
+
     $offre = Offre::create([
         'titre' => $validatedData['titre'],
         'description' => $validatedData['description'],
@@ -191,6 +201,14 @@ public function index()
         'niveau_requis' => $validatedData['niveau_requis'] ?? null,
         'experience' => $validatedData['experience'] ?? null,
     ]);
+
+    if ($avecCredit) {
+        if (!\App\Services\Premium::consommer($entreprise, \App\Services\Premium::CREDITS_OFFRE, 'offre', $offre)) {
+            $offre->delete();
+            return response()->json(['message' => "Vos crédits ne suffisent plus pour publier cette offre.", 'code' => 'limite_offres'], 422);
+        }
+        $offre->forceFill(['credit_utilise' => true])->save();
+    }
 
     $offre->dateverify(); // Met à jour le statut automatiquement
 
@@ -318,7 +336,26 @@ public function index()
             $validatedData['date_limite_candidature'] ??= null;
             $validatedData = Offre::preparerSelonType($validatedData, $type);
 
+            // Lot 3.1 : rouvrir une offre terminée compte comme une offre ouverte de plus
+            $avecCredit = false;
+            $entrepriseOffre = $offre->entreprise;
+            if ($user->role === 'entreprise' && $entrepriseOffre
+                && \Carbon\Carbon::parse($offre->date_fin)->endOfDay()->lt(now())
+                && \Carbon\Carbon::parse($validatedData['date_fin'])->endOfDay()->gte(now())) {
+                $verdict = \App\Services\Premium::verifierOuverture($entrepriseOffre, $request->boolean('utiliser_credit'), $offre->id);
+                if (!$verdict['ok']) {
+                    return response()->json(\Illuminate\Support\Arr::except($verdict, ['ok']), 422);
+                }
+                $avecCredit = $verdict['credit'];
+                if ($avecCredit && !\App\Services\Premium::consommer($entrepriseOffre, \App\Services\Premium::CREDITS_OFFRE, 'offre', $offre)) {
+                    return response()->json(['message' => "Vos crédits ne suffisent plus pour rouvrir cette offre.", 'code' => 'limite_offres'], 422);
+                }
+            }
+
             $offre->update($validatedData);
+            if ($avecCredit) {
+                $offre->forceFill(['credit_utilise' => true])->save();
+            }
             // Lot 2.1 : date limite repoussée -> candidatures rouvertes (sauf clôture manuelle, définitive)
             if ($offre->cloture_notifiee_le && !$offre->cloturee_le && !$offre->candidaturesCloses()) {
                 $offre->forceFill(['cloture_notifiee_le' => null])->save();

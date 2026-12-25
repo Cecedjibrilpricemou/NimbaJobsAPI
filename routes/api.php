@@ -270,6 +270,14 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         // Lot 2.1 : candidatures sans réponse depuis plus de 10 jours (alerte du tableau de bord)
         Route::get('entreprise/me/candidatures/en-retard', [OffreController::class, 'candidaturesEnRetard'])->name('entreprise.stats.en_retard');
         Route::get('entreprise/me/reactivite', [OffreController::class, 'maReactivite'])->name('entreprise.stats.reactivite');
+
+        // Lot 3.1 : « Mon abonnement » (pass, crédits, paiement Mobile Money vérifié par l'admin)
+        Route::get('entreprise/me/abonnement', [\App\Http\Controllers\AbonnementController::class, 'show'])->name('entreprise.abonnement');
+        Route::middleware('throttle:20,60')->group(function () {
+            Route::post('entreprise/me/demandes', [\App\Http\Controllers\AbonnementController::class, 'demander'])->name('entreprise.demandes.store');
+            Route::post('entreprise/me/demandes/{id}/paiement', [\App\Http\Controllers\AbonnementController::class, 'declarer'])->whereNumber('id')->name('entreprise.demandes.paiement');
+            Route::post('entreprise/me/demandes/{id}/annuler', [\App\Http\Controllers\AbonnementController::class, 'annuler'])->whereNumber('id')->name('entreprise.demandes.annuler');
+        });
         Route::get('entreprise/me/candidatures/validees/count', [OffreController::class, 'countValidatedCandidatures'])->name('entreprise.stats.validees');
         Route::get('entreprise/me/candidatures/refusees/count', [OffreController::class, 'countRefusedCandidatures'])->name('entreprise.stats.refusees');
     });
@@ -282,6 +290,16 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
      | modifier/supprimer n'importe quel compte (faille IDOR).
      * ------------------------------------------------------------------ */
     Route::middleware('admin')->group(function () {
+        // Lot 3.1 : abonnements (demandes à vérifier, pass, crédits) ; {userId} = id du compte
+        Route::get('admin/abonnements', [\App\Http\Controllers\AbonnementAdminController::class, 'index'])->name('admin.abonnements');
+        Route::post('admin/demandes/{id}/valider', [\App\Http\Controllers\AbonnementAdminController::class, 'valider'])->whereNumber('id')->name('admin.demandes.valider');
+        Route::post('admin/demandes/{id}/refuser', [\App\Http\Controllers\AbonnementAdminController::class, 'refuser'])->whereNumber('id')->name('admin.demandes.refuser');
+        Route::get('admin/entreprises/{userId}/abonnement', [\App\Http\Controllers\AbonnementAdminController::class, 'entreprise'])->whereNumber('userId')->name('admin.abonnement.show');
+        Route::post('admin/entreprises/{userId}/pass', [\App\Http\Controllers\AbonnementAdminController::class, 'offrirPass'])->whereNumber('userId')->name('admin.abonnement.pass');
+        Route::post('admin/entreprises/{userId}/credits', [\App\Http\Controllers\AbonnementAdminController::class, 'offrirCredits'])->whereNumber('userId')->name('admin.abonnement.credits');
+        Route::post('admin/abonnements/{id}/prolonger', [\App\Http\Controllers\AbonnementAdminController::class, 'prolonger'])->whereNumber('id')->name('admin.abonnements.prolonger');
+        Route::post('admin/abonnements/{id}/arreter', [\App\Http\Controllers\AbonnementAdminController::class, 'arreter'])->whereNumber('id')->name('admin.abonnements.arreter');
+
         // Lot A3.1 : pièces d'identité des particuliers (petits boulots)
         Route::get('admin/identites', [\App\Http\Controllers\IdentiteController::class, 'liste'])->name('admin.identites');
         Route::get('admin/identites/{id}/{face}', [\App\Http\Controllers\IdentiteController::class, 'piece'])->whereNumber('id')->whereIn('face', ['recto', 'verso'])->name('admin.identites.piece');

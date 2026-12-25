@@ -362,6 +362,45 @@ if (Array.isArray(mes.body) && mes.body.length === 2 && mes.body.every((o) => 'c
   ok++; console.log('✅ Uniquement ses 2 offres, avec le nombre de candidatures');
 } else { ko++; console.log('❌ Offres renvoyées :', JSON.stringify(mes.body).slice(0, 200)); }
 check('Étudiant -> /entreprise/me/offres refusé', await call('GET', '/entreprise/me/offres', { token: tEtu }), 403);
+
+console.log('--- Lot 3.1 : base premium (3 offres gratuites, crédits, pass)');
+{
+  const corpsLim = (n) => ({ ...LIEU, titre: `Offre limite ${n} ${t}`, description: 'Offre pour tester la limite', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin });
+  const idsLim = [];
+  for (const n of [1, 2]) idsLim.push((await call('POST', '/offre', { token: tEnt, body: corpsLim(n) })).body?.offre?.id);
+  const lim = check('4e offre ouverte avec l\'offre Gratuite -> refusée', await call('POST', '/offre', { token: tEnt, body: corpsLim(3) }), 422);
+  lim.body?.code === 'limite_offres' ? ok++ : ko++; console.log(`${lim.body?.code === 'limite_offres' ? '✅' : '❌'} Code « limite_offres » (3 offres ouvertes)`);
+  check('Admin -> offrir 2 crédits', await call('POST', `/admin/entreprises/${userEnt?.id}/credits`, { token: tAdm, body: { quantite: 2, motif: 'Crédits de test' } }), 200);
+  const conf = check('Avec des crédits : confirmation demandée', await call('POST', '/offre', { token: tEnt, body: corpsLim(3) }), 422);
+  conf.body?.code === 'credit_a_confirmer' ? ok++ : ko++; console.log(`${conf.body?.code === 'credit_a_confirmer' ? '✅' : '❌'} Code « credit_a_confirmer »`);
+  const avecCredit = check('Publier avec 1 crédit', await call('POST', '/offre', { token: tEnt, body: { ...corpsLim(3), utiliser_credit: true } }), 201);
+  idsLim.push(avecCredit.body?.offre?.id);
+  const etat = check('Entreprise -> mon abonnement', await call('GET', '/entreprise/me/abonnement', { token: tEnt }), 200);
+  const etatOk = etat.body?.formule === 'gratuit' && etat.body?.credits?.solde === 1 && etat.body?.limite_gratuite === 3;
+  etatOk ? ok++ : ko++; console.log(`${etatOk ? '✅' : '❌'} Gratuit, 1 crédit restant, limite de 3`);
+
+  check('Admin -> régler les tarifs', await call('PUT', '/parametres', { token: tAdm, body: { prix_pro_12: 1000000, packs_credits: [{ credits: 5, prix: 100000 }] } }), 200);
+  check('Pass Entreprise 6 mois sans tarif -> refusé', await call('POST', '/entreprise/me/demandes', { token: tEnt, body: { objet: 'pass', formule: 'entreprise', duree_mois: 6 } }), 422);
+  const dem = check('Demander le Pass Pro 12 mois', await call('POST', '/entreprise/me/demandes', { token: tEnt, body: { objet: 'pass', formule: 'pro', duree_mois: 12 } }), 201);
+  const ref = dem.body?.demande?.reference;
+  /^NJ-[2-9A-HJ-NP-Z]{5}$/.test(ref ?? '') ? ok++ : ko++; console.log(`${/^NJ-/.test(ref ?? '') ? '✅' : '❌'} Référence de paiement ${ref}`);
+  check('Étudiant -> demander un pass refusé', await call('POST', '/entreprise/me/demandes', { token: tEtu, body: { objet: 'credits', credits: 5 } }), 403);
+  check('Déclarer le paiement sans numéro -> refusé', await call('POST', `/entreprise/me/demandes/${dem.body?.demande?.id}/paiement`, { token: tEnt, body: { operateur: 'orange' } }), 422);
+  check('Déclarer le paiement (J\'ai payé)', await call('POST', `/entreprise/me/demandes/${dem.body?.demande?.id}/paiement`, { token: tEnt, body: { operateur: 'orange', numero_transaction: 'MP261225.0001.T' } }), 200);
+  const aVerifier = check('Admin -> demandes à vérifier', await call('GET', '/admin/abonnements?onglet=demandes', { token: tAdm }), 200);
+  const trouvee = (aVerifier.body?.lignes ?? []).some((d) => d.reference === ref && d.statut === 'a_verifier');
+  trouvee ? ok++ : ko++; console.log(`${trouvee ? '✅' : '❌'} La demande attend la vérification de l'admin`);
+  check('Entreprise -> valider sa propre demande refusé', await call('POST', `/admin/demandes/${dem.body?.demande?.id}/valider`, { token: tEnt }), 403);
+  check('Admin -> valider le paiement', await call('POST', `/admin/demandes/${dem.body?.demande?.id}/valider`, { token: tAdm }), 200);
+  const pro = await call('GET', '/entreprise/me/abonnement', { token: tEnt });
+  pro.body?.formule === 'pro' ? ok++ : ko++; console.log(`${pro.body?.formule === 'pro' ? '✅' : '❌'} Pass Pro actif (offres illimitées)`);
+  check('Pass Pro : 5e offre sans crédit', await call('POST', '/offre', { token: tEnt, body: corpsLim(4) }), 201);
+  const fiche = check('Admin -> fiche abonnement et journal', await call('GET', `/admin/entreprises/${userEnt?.id}/abonnement`, { token: tAdm }), 200);
+  const journalOk = (fiche.body?.journal ?? []).some((j) => j.action === 'demande_validee');
+  journalOk ? ok++ : ko++; console.log(`${journalOk ? '✅' : '❌'} Journal : validation inscrite`);
+  const derniere = (await call('GET', '/entreprise/me/offres', { token: tEnt })).body?.find((o) => o.titre === corpsLim(4).titre)?.id;
+  for (const id of [...idsLim, derniere].filter(Boolean)) await call('DELETE', `/offre/${id}`, { token: tEnt });
+}
 check('Entreprise -> modifier ses paramètres', await call('POST', '/entreprise/parametre', { token: tEnt, body: {
   nom_entreprise: ent.nom_entreprise + ' SARL', localisation: 'Kaloum', linkedin: 'https://linkedin.com/company/test',
 } }), 200);

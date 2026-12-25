@@ -45,6 +45,19 @@ class ParametresSite
         'instagram'          => [null, 'nullable|url:https|max:255'],
         'whatsapp'           => [null, 'nullable|string|max:30|regex:/^\+?[0-9 ]{6,30}$/'],
 
+        // ----- Lot 3.1 : tarifs et paiement hors plateforme (vide = pas encore en vente) -----
+        'prix_pro_6'          => [null, 'nullable|integer|min:0|max:1000000000'],
+        'prix_pro_12'         => [null, 'nullable|integer|min:0|max:1000000000'],
+        'prix_entreprise_6'   => [null, 'nullable|integer|min:0|max:1000000000'],
+        'prix_entreprise_12'  => [null, 'nullable|integer|min:0|max:1000000000'],
+        'packs_credits'       => [[], 'present|array|max:6'], // [{credits, prix}]
+        'credits_par_mois_pro'        => [2, 'required|integer|min:0|max:100'], // inclus dans le pass
+        'credits_par_mois_entreprise' => [6, 'required|integer|min:0|max:100'],
+        'devise_tarifs'       => ['GNF', 'required|string|size:3'],
+        'paiement_orange_money' => [null, 'nullable|string|max:30|regex:/^\+?[0-9 ]{6,30}$/'],
+        'paiement_mtn'          => [null, 'nullable|string|max:30|regex:/^\+?[0-9 ]{6,30}$/'],
+        'paiement_titulaire'    => [null, 'nullable|string|max:120'],
+
         // ----- Page d'accueil -----
         'accueil_titre_1'      => ['Trouvez votre stage ou votre emploi.', 'required|string|max:80'],
         'accueil_titre_2'      => ['Recrutez vos futurs talents.', 'nullable|string|max:80'],
@@ -57,7 +70,7 @@ class ParametresSite
         ], 'required|array|min:1|max:6'],
         'entreprises_titre'    => ['Entreprises & recruteurs', 'required|string|max:80'],
         'entreprises_points'   => [[
-            "Publication d'offres gratuite et illimitée",
+            '3 offres ouvertes gratuitement, en même temps',
             'Candidatures centralisées : lettres, CV, réponses en un clic',
             "Comptes vérifiés par l'administrateur : des offres fiables",
         ], 'required|array|min:1|max:6'],
@@ -80,6 +93,8 @@ class ParametresSite
         'entreprises_points.*' => 'required|string|max:150',
         'faq.*.q'              => 'required|string|max:200',
         'faq.*.r'              => 'required|string|max:1000',
+        'packs_credits.*.credits' => 'required|integer|min:1|max:1000',
+        'packs_credits.*.prix'    => 'required|integer|min:0|max:1000000000',
     ];
 
     /** Tous les paramètres (défauts + valeurs modifiées), mis en cache. */
