@@ -68,6 +68,13 @@ Artisan::command('entretiens:rappeler', function () {
 })->purpose('Rappelle les entretiens du lendemain aux candidats et aux entreprises');
 \Illuminate\Support\Facades\Schedule::command('entretiens:rappeler')->hourly()->withoutOverlapping();
 
+// Lot 6.3 : après une visio, l'historique garde le début, la fin et la durée
+Artisan::command('visios:historiser', function () {
+    $n = \App\Services\Visio::historiser();
+    $this->info("{$n} visio(s) ajoutée(s) à l'historique.");
+})->purpose('Ajoute les visios terminées à l\'historique des entreprises');
+\Illuminate\Support\Facades\Schedule::command('visios:historiser')->everyFifteenMinutes()->withoutOverlapping();
+
 // Lot 3.1 : rappels de fin de pass (7 jours, 1 jour) et retour en Gratuit
 Artisan::command('abonnements:rappeler', function () {
     $n = \App\Services\Premium::envoyerRappels();

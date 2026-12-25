@@ -17,7 +17,9 @@ class Entretiens
     public const SUR_PLACE = 'sur_place';
     public const TELEPHONE = 'telephone';
     public const LIEN = 'lien';
-    public const MODES = [self::SUR_PLACE, self::TELEPHONE, self::LIEN];
+    /** Lot 6.3 : visio sur NimbaJobs (pas de lieu ni de lien à saisir) */
+    public const VISIO = 'visio';
+    public const MODES = [self::SUR_PLACE, self::TELEPHONE, self::LIEN, self::VISIO];
     public const DUREES = [30, 45, 60];
     public const DUREE_PAR_DEFAUT = 30;
 
@@ -43,6 +45,7 @@ class Entretiens
         return match (self::mode($c)) {
             self::TELEPHONE => "Par téléphone : {$c->lieu_entretien}",
             self::LIEN => "En ligne : {$c->lien_entretien}",
+            self::VISIO => 'En visio sur NimbaJobs : ' . Visio::lien($c),
             default => "Lieu : {$c->lieu_entretien}",
         };
     }
@@ -67,9 +70,10 @@ class Entretiens
             'lieu' => match ($mode) {
                 self::TELEPHONE => "Par téléphone : {$c->lieu_entretien}",
                 self::LIEN => $c->lien_entretien,
+                self::VISIO => 'Visio NimbaJobs',
                 default => $c->lieu_entretien,
             },
-            'url' => $mode === self::LIEN ? $c->lien_entretien : null,
+            'url' => match ($mode) { self::LIEN => $c->lien_entretien, self::VISIO => Visio::lien($c), default => null },
             'description' => trim(self::ouLigne($c) . ($c->message_entreprise ? "\n\n{$c->message_entreprise}" : '')),
             'sequence' => (int) ($c->updated_at?->timestamp ?? 0) % 100000,
         ]);
