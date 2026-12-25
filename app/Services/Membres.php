@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\EmailSimple;
 use App\Models\Entreprise;
 use App\Models\Membre;
+use App\Models\RoleEntreprise;
 use App\Models\User;
 use App\Support\Conditions;
 use App\Support\ParametresSite;
@@ -19,6 +20,7 @@ use Illuminate\Support\Str;
  *  - les membres sont invités par email, avec un rôle prêt à l'emploi ;
  *  - nombre de membres selon la formule ; au-delà (fin d'un pass), les
  *    membres en trop passent en lecture seule, personne n'est supprimé.
+ * Lot 4.2 : rôles personnalisés (cases à cocher), valeur « perso-{id} ».
  */
 class Membres
 {
@@ -43,6 +45,137 @@ class Membres
 
     public const JOURS_INVITATION = 7;
 
+    /** Rôles personnalisés au plus par entreprise */
+    public const MAX_ROLES = 10;
+
+    /** Noms réservés (rôles prêts à l'emploi et propriétaire) */
+    private const NOMS_RESERVES = ['administrateur', 'recruteur', 'lecteur', 'propriétaire', 'proprietaire'];
+
+    /**
+     * Tous les rôles d'une entreprise : prêts à l'emploi puis personnalisés.
+     * Clé = valeur enregistrée dans membres.role.
+     */
+    public static function roles(Entreprise|int $entreprise): array
+    {
+        $id = $entreprise instanceof Entreprise ? $entreprise->id : $entreprise;
+        $roles = collect(self::ROLES)->map(fn ($r) => [...$r, 'personnalise' => false])->all();
+        foreach (RoleEntreprise::where('entreprise_id', $id)->orderBy('nom')->get() as $r) {
+            $roles[$r->valeur()] = ['libelle' => $r->nom, 'permissions' => $r->permissions, 'personnalise' => true, 'id' => $r->id];
+        }
+        return $roles;
+    }
+
+    /** Un rôle de l'entreprise, ou null s'il n'existe pas (ou plus) */
+    public static function role(Entreprise|int $entreprise, string $valeur): ?array
+    {
+        if (isset(self::ROLES[$valeur])) {
+            return [...self::ROLES[$valeur], 'personnalise' => false];
+        }
+        if (!str_starts_with($valeur, RoleEntreprise::PREFIXE)) {
+            return null;
+        }
+        $id = $entreprise instanceof Entreprise ? $entreprise->id : $entreprise;
+        $r = RoleEntreprise::where('entreprise_id', $id)->find((int) substr($valeur, strlen(RoleEntreprise::PREFIXE)));
+        return $r ? ['libelle' => $r->nom, 'permissions' => $r->permissions, 'personnalise' => true, 'id' => $r->id] : null;
+    }
+
+    public static function libelleRole(Membre $membre): string
+    {
+        return self::role($membre->entreprise_id, $membre->role)['libelle'] ?? 'Rôle supprimé';
+    }
+
+    /** Permissions cochées, nettoyées : « Décider » entraîne « Voir les candidatures » */
+    public static function normaliserPermissions(array $permissions): array
+    {
+        $choisies = array_intersect(array_keys(self::PERMISSIONS), $permissions);
+        if (in_array('decider', $choisies, true)) {
+            $choisies[] = 'candidatures';
+        }
+        return array_values(array_intersect(array_keys(self::PERMISSIONS), $choisies));
+    }
+
+    /**
+     * Un membre ne donne pas plus de droits que les siens ; seul le propriétaire
+     * donne « Gérer l'abonnement et les paiements ». Renvoie un message ou null.
+     */
+    public static function refusDonner(User $auteur, array $permissions): ?string
+    {
+        $droits = self::droits($auteur);
+        if ($droits['proprietaire']) {
+            return null;
+        }
+        if (in_array('abonnement', $permissions, true)) {
+            return "Seul le propriétaire du compte peut donner « Gérer l'abonnement et les paiements ».";
+        }
+        if (array_diff($permissions, $droits['permissions'])) {
+            return 'Vous ne pouvez pas donner plus de droits que les vôtres.';
+        }
+        return null;
+    }
+
+    /** Membres actifs et invitations en cours qui ont ce rôle */
+    public static function utilisations(Entreprise $entreprise, string $valeur): int
+    {
+        return Membre::where('entreprise_id', $entreprise->id)->where('role', $valeur)->where(fn ($q) => $q
+            ->where('statut', Membre::ACTIF)
+            ->orWhere(fn ($i) => $i->where('statut', Membre::INVITE)->where('jeton_expire_le', '>', now())))->count();
+    }
+
+    /** Crée ou modifie un rôle personnalisé ; renvoie le rôle, ou un message d'erreur */
+    public static function enregistrerRole(Entreprise $entreprise, User $auteur, string $nom, array $permissions, ?RoleEntreprise $role = null): RoleEntreprise|string
+    {
+        $nom = trim(preg_replace('/\s+/', ' ', $nom));
+        $permissions = self::normaliserPermissions($permissions);
+        if (!$permissions) {
+            return 'Cochez au moins une permission.';
+        }
+        if (in_array(Str::lower($nom), self::NOMS_RESERVES, true)) {
+            return 'Ce nom est réservé à un rôle prêt à l\'emploi : choisissez-en un autre.';
+        }
+        $doublon = RoleEntreprise::where('entreprise_id', $entreprise->id)->whereRaw('LOWER(nom) = ?', [Str::lower($nom)])
+            ->when($role, fn ($q) => $q->where('id', '!=', $role->id))->exists();
+        if ($doublon) {
+            return 'Un rôle porte déjà ce nom.';
+        }
+        // Modifier un rôle : ses droits actuels et les nouveaux doivent rester dans ceux de l'auteur
+        if ($refus = self::refusDonner($auteur, array_values(array_unique([...$permissions, ...($role?->permissions ?? [])])))) {
+            return $refus;
+        }
+        if (!$role && RoleEntreprise::where('entreprise_id', $entreprise->id)->count() >= self::MAX_ROLES) {
+            return 'Vous avez déjà ' . self::MAX_ROLES . ' rôles personnalisés : modifiez ou supprimez-en un.';
+        }
+
+        if ($role) {
+            $avant = ['nom' => $role->nom, 'permissions' => $role->permissions];
+            $role->update(['nom' => $nom, 'permissions' => $permissions, 'modifie_par' => $auteur->id]);
+            Premium::journal($entreprise, 'role_modifie', ['role' => $nom, 'avant' => $avant, 'permissions' => $permissions], $auteur);
+            return $role;
+        }
+        $role = RoleEntreprise::create(['entreprise_id' => $entreprise->id, 'nom' => $nom, 'permissions' => $permissions, 'cree_par' => $auteur->id]);
+        Premium::journal($entreprise, 'role_cree', ['role' => $nom, 'permissions' => $permissions], $auteur);
+        return $role;
+    }
+
+    /** Supprime un rôle personnalisé s'il n'est plus donné ; renvoie un message d'erreur ou null */
+    public static function supprimerRole(RoleEntreprise $role, User $auteur): ?string
+    {
+        $entreprise = $role->entreprise;
+        if ($refus = self::refusDonner($auteur, $role->permissions)) {
+            return $refus;
+        }
+        $n = self::utilisations($entreprise, $role->valeur());
+        if ($n > 0) {
+            return "Ce rôle est donné à {$n} personne" . ($n > 1 ? 's' : '') . ' (membres ou invitations en cours) : changez d\'abord leur rôle.';
+        }
+        DB::transaction(function () use ($role, $entreprise, $auteur) {
+            // Anciens membres et invitations expirées : rôle le plus limité, pour une éventuelle réinvitation
+            Membre::where('entreprise_id', $entreprise->id)->where('role', $role->valeur())->update(['role' => 'lecteur']);
+            Premium::journal($entreprise, 'role_supprime', ['role' => $role->nom, 'permissions' => $role->permissions], $auteur);
+            $role->delete();
+        });
+        return null;
+    }
+
     public static function limite(Entreprise $entreprise): int
     {
         return self::LIMITES[Premium::formule($entreprise)] ?? self::LIMITES['gratuit'];
@@ -57,15 +190,16 @@ class Membres
             return ['proprietaire' => true, 'role' => 'proprietaire', 'libelle_role' => 'Propriétaire',
                 'permissions' => array_keys(self::PERMISSIONS), 'lecture_seule' => false, 'entreprise' => $entreprise?->nom_entreprise];
         }
-        return ['proprietaire' => false, 'role' => $membre->role, 'libelle_role' => self::ROLES[$membre->role]['libelle'] ?? $membre->role,
-            'permissions' => self::ROLES[$membre->role]['permissions'] ?? [], 'lecture_seule' => self::enLectureSeule($membre),
+        $role = self::role($membre->entreprise_id, $membre->role);
+        return ['proprietaire' => false, 'role' => $membre->role, 'libelle_role' => $role['libelle'] ?? 'Rôle supprimé',
+            'permissions' => $role['permissions'] ?? [], 'lecture_seule' => self::enLectureSeule($membre),
             'entreprise' => $entreprise?->nom_entreprise];
     }
 
     public static function peut(User $user, string $permission): bool
     {
         $membre = $user->membreActif();
-        return !$membre || in_array($permission, self::ROLES[$membre->role]['permissions'] ?? [], true);
+        return !$membre || in_array($permission, self::role($membre->entreprise_id, $membre->role)['permissions'] ?? [], true);
     }
 
     /**
@@ -93,12 +227,13 @@ class Membres
 
     public static function liste(Entreprise $entreprise): array
     {
+        $roles = self::roles($entreprise);
         $membres = Membre::where('entreprise_id', $entreprise->id)->whereIn('statut', [Membre::INVITE, Membre::ACTIF, Membre::RETIRE])
             ->orderByRaw("CASE statut WHEN 'actif' THEN 0 WHEN 'invite' THEN 1 ELSE 2 END")->orderBy('id')->get();
         return [
             'membres' => $membres->map(fn (Membre $m) => [
                 'id' => $m->id, 'email' => $m->email, 'prenom' => $m->prenom, 'nom' => $m->nom, 'role' => $m->role,
-                'libelle_role' => self::ROLES[$m->role]['libelle'] ?? $m->role,
+                'libelle_role' => $roles[$m->role]['libelle'] ?? 'Rôle supprimé',
                 'statut' => $m->statut === Membre::INVITE && !$m->invitationValable() ? 'invitation_expiree' : $m->statut,
                 'lecture_seule' => $m->statut === Membre::ACTIF && self::enLectureSeule($m), 'lecture_seule_choisie' => $m->lecture_seule,
                 'invite_le' => $m->created_at, 'jeton_expire_le' => $m->jeton_expire_le, 'accepte_le' => $m->accepte_le,
@@ -108,8 +243,10 @@ class Membres
             'limite' => self::limite($entreprise),
             'places_utilisees' => self::placesUtilisees($entreprise),
             'formule' => Premium::formule($entreprise),
-            'roles' => collect(self::ROLES)->map(fn ($r, $cle) => ['valeur' => $cle, 'libelle' => $r['libelle'],
-                'permissions' => $r['permissions']])->values(),
+            'roles' => collect($roles)->map(fn ($r, $cle) => ['valeur' => $cle, 'libelle' => $r['libelle'], 'permissions' => $r['permissions'],
+                'personnalise' => $r['personnalise'], 'id' => $r['id'] ?? null,
+                'utilise_par' => $r['personnalise'] ? self::utilisations($entreprise, $cle) : null])->values(),
+            'max_roles' => self::MAX_ROLES,
             'permissions' => collect(self::PERMISSIONS)->map(fn ($l, $cle) => ['valeur' => $cle, 'libelle' => $l])->values(),
         ];
     }
@@ -174,7 +311,7 @@ class Membres
             $entreprise = $membre->entreprise;
             self::envoyer($entreprise->user?->email, new EmailSimple(
                 "{$membre->prenom} {$membre->nom} a rejoint votre équipe", "Bonjour {$entreprise->nom_entreprise}", 'Un membre a rejoint votre équipe',
-                ["{$membre->prenom} {$membre->nom} ({$membre->email}) a accepté votre invitation, avec le rôle « " . (self::ROLES[$membre->role]['libelle'] ?? $membre->role) . ' ».'],
+                ["{$membre->prenom} {$membre->nom} ({$membre->email}) a accepté votre invitation, avec le rôle « " . self::libelleRole($membre) . ' ».'],
                 self::plateforme(), 'Espace professionnel', 'Voir les membres', config('app.front_url') . '/entreprisedashboard/membres'));
             return $user;
         });
@@ -204,7 +341,7 @@ class Membres
         }
         self::envoyer($membre->email, new EmailSimple(
             "{$entreprise->nom_entreprise} vous invite sur " . self::plateforme(), "Bonjour {$membre->prenom}", "Rejoignez l'équipe de {$entreprise->nom_entreprise}",
-            ["{$entreprise->nom_entreprise} vous invite à rejoindre son espace de recrutement, avec le rôle « " . (self::ROLES[$membre->role]['libelle'] ?? $membre->role) . ' ».',
+            ["{$entreprise->nom_entreprise} vous invite à rejoindre son espace de recrutement, avec le rôle « " . self::libelleRole($membre) . ' ».',
                 'Choisissez votre mot de passe avec le bouton ci-dessous. Le lien est valable ' . self::JOURS_INVITATION . ' jours.',
                 "Si vous ne connaissez pas cette entreprise, ignorez simplement cet email."],
             self::plateforme(), 'Espace professionnel', 'Accepter l\'invitation', config('app.front_url') . '/invitation/' . $jeton));

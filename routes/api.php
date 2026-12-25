@@ -54,9 +54,10 @@ Route::middleware(['throttle:dossier-lien', 'dossier.jeton'])->prefix('public/do
 });
 
 // Lot 4.1 : invitation d'un membre d'entreprise (lien reçu par email, sans connexion)
-Route::middleware('throttle:30,1')->prefix('public/invitations/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->group(function () {
+// Compteurs à part (préfixe) : sinon ils s'ajoutent à ceux des autres routes publiques de la même adresse IP
+Route::middleware('throttle:30,1,invitation')->prefix('public/invitations/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->group(function () {
     Route::get('/', [\App\Http\Controllers\MembreController::class, 'invitation'])->name('public.invitation.show');
-    Route::post('/', [\App\Http\Controllers\MembreController::class, 'accepter'])->middleware('throttle:10,1')->name('public.invitation.accepter');
+    Route::post('/', [\App\Http\Controllers\MembreController::class, 'accepter'])->middleware('throttle:10,1,invitation-accepter')->name('public.invitation.accepter');
 });
 
 // Connexion : 5 essais / minute par email+IP (limiteur "login", voir AppServiceProvider)
@@ -287,6 +288,10 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre'])->group(function
         Route::put('entreprise/me/membres/{id}', [\App\Http\Controllers\MembreController::class, 'modifier'])->whereNumber('id')->name('membres.modifier');
         Route::post('entreprise/me/membres/{id}/retirer', [\App\Http\Controllers\MembreController::class, 'retirer'])->whereNumber('id')->name('membres.retirer');
         Route::put('entreprise/me/membres/{id}/lecture-seule', [\App\Http\Controllers\MembreController::class, 'lectureSeule'])->whereNumber('id')->name('membres.lecture_seule');
+        // Lot 4.2 : rôles personnalisés
+        Route::post('entreprise/me/roles', [\App\Http\Controllers\MembreController::class, 'creerRole'])->middleware('throttle:30,60,roles')->name('roles.creer');
+        Route::put('entreprise/me/roles/{id}', [\App\Http\Controllers\MembreController::class, 'modifierRole'])->whereNumber('id')->name('roles.modifier');
+        Route::delete('entreprise/me/roles/{id}', [\App\Http\Controllers\MembreController::class, 'supprimerRole'])->whereNumber('id')->name('roles.supprimer');
 
         // Lot 3.1 : « Mon abonnement » (pass, crédits, paiement Mobile Money vérifié par l'admin)
         Route::get('entreprise/me/abonnement', [\App\Http\Controllers\AbonnementController::class, 'show'])->name('entreprise.abonnement');

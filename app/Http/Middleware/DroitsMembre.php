@@ -34,6 +34,7 @@ class DroitsMembre
         'pro.dossier.deposer' => 'profil', 'pro.dossier.supprimer' => 'profil',
         'membres.index' => 'membres', 'membres.inviter' => 'membres', 'membres.renvoyer' => 'membres', 'membres.modifier' => 'membres',
         'membres.retirer' => 'membres', 'membres.lecture_seule' => 'membres',
+        'roles.creer' => 'membres', 'roles.modifier' => 'membres', 'roles.supprimer' => 'membres',
         'entreprise.abonnement' => 'abonnement', 'entreprise.demandes.store' => 'abonnement', 'entreprise.demandes.paiement' => 'abonnement',
         'entreprise.demandes.annuler' => 'abonnement',
     ];
