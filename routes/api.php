@@ -60,6 +60,10 @@ Route::middleware('throttle:30,1,invitation')->prefix('public/invitations/{jeton
     Route::post('/', [\App\Http\Controllers\MembreController::class, 'accepter'])->middleware('throttle:10,1,invitation-accepter')->name('public.invitation.accepter');
 });
 
+// Lot 6.3 : événements du serveur de visio LiveKit (signés avec le secret, pas de connexion)
+Route::post('livekit/webhook', [\App\Http\Controllers\VisioController::class, 'webhook'])
+    ->middleware('throttle:600,1,livekit')->name('livekit.webhook');
+
 // Connexion : 5 essais / minute par email+IP (limiteur "login", voir AppServiceProvider)
 Route::post('login', [AuthController::class, 'login'])
     ->middleware('throttle:login')
@@ -168,6 +172,10 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
     Route::get('candidature/{id}/lettre', [CandidatureController::class, 'telechargerLettre'])->whereNumber('id')->name('candidatures.lettre');
     // Lot 6.2 : invitation calendrier de l'entretien (candidat, entreprise de l'offre, admin)
     Route::get('candidature/{id}/entretien.ics', [CandidatureController::class, 'entretienIcs'])->whereNumber('id')->name('candidatures.entretien_ics');
+    // Lot 6.3 : visio sur NimbaJobs (personne candidate et membres avec le droit « candidatures »)
+    Route::get('candidature/{id}/visio', [\App\Http\Controllers\VisioController::class, 'show'])->whereNumber('id')->name('candidatures.visio');
+    Route::post('candidature/{id}/visio/jeton', [\App\Http\Controllers\VisioController::class, 'jeton'])->whereNumber('id')
+        ->middleware('throttle:30,1,visio-jeton')->name('candidatures.visio_jeton');
 
     // Lot Confiance : signaler une offre (une fois par personne)
     Route::post('offres/{id}/signaler', [\App\Http\Controllers\SignalementController::class, 'signaler'])

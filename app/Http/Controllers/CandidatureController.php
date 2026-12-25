@@ -410,7 +410,7 @@ class CandidatureController extends Controller
             'date_entretien' => 'required_if:status,entretien|nullable|date|after:now',
             // Lot 6.2 : sur place (adresse), par téléphone (numéro) ou en ligne (lien https)
             'mode_entretien' => ['exclude_unless:status,entretien', 'required', Rule::in(\App\Services\Entretiens::MODES)],
-            'lieu_entretien' => ['exclude_unless:status,entretien', 'exclude_if:mode_entretien,lien', 'required', 'string', 'max:255'],
+            'lieu_entretien' => ['exclude_unless:status,entretien', 'exclude_if:mode_entretien,lien,visio', 'required', 'string', 'max:255'],
             'lien_entretien' => ['exclude_unless:status,entretien', 'exclude_unless:mode_entretien,lien', 'required', 'string', 'max:500', 'url:https'],
             'duree_entretien' => ['exclude_unless:status,entretien', 'nullable', 'integer', Rule::in(\App\Services\Entretiens::DUREES)],
         ], [
@@ -426,6 +426,12 @@ class CandidatureController extends Controller
             && !preg_match(\App\Services\Entretiens::MOTIF_TELEPHONE, trim((string) $validated['lieu_entretien']))) {
             return response()->json(['message' => 'Le numéro de téléphone n\'est pas valide.',
                 'errors' => ['lieu_entretien' => ['Le numéro de téléphone n\'est pas valide.']]], 422);
+        }
+
+        // Lot 6.3 : la visio n'est proposée que si le serveur LiveKit est configuré
+        if (($validated['mode_entretien'] ?? null) === \App\Services\Entretiens::VISIO && !\App\Services\Visio::configuree()) {
+            return response()->json(['message' => "La visio NimbaJobs n'est pas encore disponible. Choisissez un autre mode.",
+                'errors' => ['mode_entretien' => ["La visio NimbaJobs n'est pas encore disponible."]]], 422);
         }
 
         $nouveau = $validated['status'];
@@ -473,7 +479,7 @@ class CandidatureController extends Controller
             $mode = $validated['mode_entretien'];
             $donnees['date_entretien'] = $validated['date_entretien'];
             $donnees['mode_entretien'] = $mode;
-            $donnees['lieu_entretien'] = $mode === \App\Services\Entretiens::LIEN ? null : trim($validated['lieu_entretien']);
+            $donnees['lieu_entretien'] = in_array($mode, [\App\Services\Entretiens::LIEN, \App\Services\Entretiens::VISIO], true) ? null : trim($validated['lieu_entretien']);
             $donnees['lien_entretien'] = $mode === \App\Services\Entretiens::LIEN ? trim($validated['lien_entretien']) : null;
             $donnees['duree_entretien'] = (int) ($validated['duree_entretien'] ?? \App\Services\Entretiens::DUREE_PAR_DEFAUT);
             // Lot 6.2 : entretien déplacé ou changé -> la personne candidate confirme de nouveau
@@ -483,7 +489,8 @@ class CandidatureController extends Controller
                 || $candidature->lien_entretien !== $donnees['lien_entretien'] || (int) $candidature->duree_entretien !== $donnees['duree_entretien'];
             if ($change) {
                 $donnees += ['entretien_reponse' => null, 'entretien_reponse_le' => null, 'entretien_reponse_message' => null];
-                $candidature->forceFill(['entretien_rappel_le' => null]);
+                $candidature->forceFill(['entretien_rappel_le' => null, 'visio_candidat_le' => null, 'visio_recruteur_le' => null,
+                    'visio_fin_le' => null, 'visio_historise_le' => null]);
             }
         }
 

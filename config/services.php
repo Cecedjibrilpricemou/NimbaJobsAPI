@@ -14,6 +14,13 @@ return [
     |
     */
 
+    // Lot 6.3 : serveur de visio LiveKit (clés dans l'onglet Environment de Dokploy, jamais dans le dépôt)
+    'livekit' => [
+        'url' => env('LIVEKIT_URL'),
+        'key' => env('LIVEKIT_API_KEY'),
+        'secret' => env('LIVEKIT_API_SECRET'),
+    ],
+
     'postmark' => [
         'token' => env('POSTMARK_TOKEN'),
     ],

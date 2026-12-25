@@ -70,7 +70,8 @@ class Candidature extends Model
         return ['date_entretien' => 'datetime', 'vue_le' => 'datetime', 'annulee_le' => 'datetime',
                 'retenue_le' => 'datetime', 'terminee_le' => 'datetime', 'repondue_le' => 'datetime',
                 'reponse_auto' => 'boolean',
-                'duree_entretien' => 'integer', 'entretien_reponse_le' => 'datetime', 'entretien_rappel_le' => 'datetime'];
+                'duree_entretien' => 'integer', 'entretien_reponse_le' => 'datetime', 'entretien_rappel_le' => 'datetime',
+                'visio_candidat_le' => 'datetime', 'visio_recruteur_le' => 'datetime', 'visio_fin_le' => 'datetime', 'visio_historise_le' => 'datetime'];
     }
 
     /**
