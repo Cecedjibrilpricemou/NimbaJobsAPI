@@ -40,6 +40,8 @@ class Profile extends Model
         foreach ($candidatures as $candidature) {
             $candidature->user?->profile?->makeHidden(self::MASQUES_RECRUTEUR);
         }
+        // Lot 6.1 : offre en « CV anonyme », identité cachée jusqu'à l'entretien
+        \App\Services\Anonymat::appliquer($candidatures);
     }
 
     public function user()

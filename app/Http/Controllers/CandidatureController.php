@@ -38,6 +38,15 @@ class CandidatureController extends Controller
      *   - étudiant   : uniquement SA candidature
      *   - entreprise : uniquement les candidatures à SES offres
      */
+    /** Lot 6.1 : CV anonyme, fichiers cachés à l'entreprise tant qu'aucun entretien n'est programmé */
+    private function refusAnonyme(Candidature $candidature)
+    {
+        if (Auth::user()->role === 'entreprise' && \App\Services\Anonymat::estAnonyme($candidature)) {
+            return response()->json(['message' => 'CV anonyme : le CV et la lettre seront visibles quand un entretien sera programmé.'], 403);
+        }
+        return null;
+    }
+
     private function peutGerer($user, Candidature $candidature): bool
     {
         return match ($user->role) {
@@ -115,7 +124,7 @@ class CandidatureController extends Controller
 
             // On joint le profil du candidat (nom, filière...) pour que
             // l'entreprise sache QUI a postulé, pas seulement un email.
-            $candidatures = Candidature::with(['user:id,email', 'user.profile', 'offre:id,titre,entreprise_id'])
+            $candidatures = Candidature::with(['user:id,email', 'user.profile', 'offre:id,titre,entreprise_id,cv_anonyme'])
                 // Lot A3.3 : les réponses aux petits boulots se gèrent sur la page « Petits boulots »
                 ->whereHas('offre', fn ($q) => $q->where('entreprise_id', $user->entreprise->id)
                     ->where('type', '!=', Offre::TYPE_PETIT_BOULOT))
@@ -403,6 +412,8 @@ class CandidatureController extends Controller
         ]);
 
         $nouveau = $validated['status'];
+        $ancien = $candidature->status;
+        $ancienneDate = $candidature->date_entretien?->toIso8601String();
 
         // Lot A2 : une acceptation ne se retire que par « Annuler l'acceptation » (motif obligatoire),
         // et une acceptation annulée est définitive
@@ -455,6 +466,12 @@ class CandidatureController extends Controller
             \App\Services\DossierStage::annulerSiRefus($candidature);
         }
 
+        // Lot 6.1 : la personne candidate est prévenue par email (avec le message de l'entreprise)
+        $candidature->refresh();
+        if ($nouveau !== $ancien || ($nouveau === Candidature::STATUS_ENTRETIEN && $candidature->date_entretien?->toIso8601String() !== $ancienneDate)) {
+            $this->prevenirCandidat($candidature, $nouveau === Candidature::STATUS_ENTRETIEN && $ancien === Candidature::STATUS_ENTRETIEN, $stage !== null);
+        }
+
         $messages = [
             Candidature::STATUS_ENTRETIEN => 'Entretien programmé.',
             Candidature::STATUS_ACCEPTEE  => 'Candidature acceptée.',
@@ -466,6 +483,62 @@ class CandidatureController extends Controller
             'candidature' => $candidature->fresh(),
             'stage_id' => $stage?->id,
         ], 200);
+    }
+
+    /**
+     * Lot 6.1 : email à la personne candidate quand sa candidature avance
+     * (entretien programmé ou déplacé, refus, acceptation sans dossier ;
+     * l'ouverture d'un dossier envoie déjà son propre email).
+     */
+    private function prevenirCandidat(Candidature $candidature, bool $deplace, bool $dossierOuvert): void
+    {
+        $candidat = $candidature->user()->with('profile')->first();
+        $offre = $candidature->offre;
+        if (!$candidat?->email || !$offre) {
+            return;
+        }
+        $recruteur = $offre->nomRecruteur();
+        $message = trim((string) $candidature->message_entreprise) ?: null;
+        [$objet, $titre, $lignes] = match ($candidature->status) {
+            Candidature::STATUS_ENTRETIEN => [
+                ($deplace ? 'Entretien déplacé' : 'Entretien programmé') . " : « {$offre->titre} »",
+                $deplace ? 'Votre entretien a changé' : 'Vous êtes invité(e) à un entretien',
+                [
+                    "{$recruteur} " . ($deplace ? 'a modifié votre entretien' : 'vous propose un entretien') . " pour « {$offre->titre} ».",
+                    'Date : ' . $candidature->date_entretien?->timezone(config('app.timezone'))->format('d/m/Y \à H\hi'),
+                    "Lieu : {$candidature->lieu_entretien}",
+                ],
+            ],
+            Candidature::STATUS_REFUSEE => [
+                "Réponse à votre candidature « {$offre->titre} »",
+                'Votre candidature n\'est pas retenue',
+                ["{$recruteur} n'a pas retenu votre candidature pour « {$offre->titre} ».", 'Merci pour votre intérêt. D\'autres offres vous attendent sur la plateforme.'],
+            ],
+            Candidature::STATUS_ACCEPTEE => $dossierOuvert ? [null, null, []] : [
+                "Candidature acceptée : « {$offre->titre} »",
+                'Votre candidature est acceptée',
+                ["{$recruteur} a accepté votre candidature pour « {$offre->titre} »."],
+            ],
+            default => [null, null, []],
+        };
+        if (!$objet) {
+            return;
+        }
+        try {
+            Mail::to($candidat->email)->send(new EmailSimple(
+                $objet,
+                $candidat->profile?->prenom ? "Bonjour {$candidat->profile->prenom}" : 'Bonjour',
+                $titre,
+                $lignes,
+                ParametresSite::tous()['nom_plateforme'] ?? config('app.name'),
+                'Candidature',
+                'Voir mes candidatures',
+                config('app.front_url') . '/dashboardetudiant/candidature',
+                $message ? "Message de {$recruteur} : {$message}" : null,
+            ));
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**
@@ -576,6 +649,7 @@ class CandidatureController extends Controller
         if (!$publieur && !$this->peutGerer(Auth::user(), $candidature)) {
             return response()->json(['message' => 'Accès refusé à ce CV.'], 403);
         }
+        if ($refus = $this->refusAnonyme($candidature)) return $refus;
         if (!$candidature->cv_est_fichier || !Storage::disk(self::DISQUE_CV)->exists($candidature->cv)) {
             return response()->json(['message' => "Aucun fichier CV pour cette candidature."], 404);
         }
@@ -603,6 +677,7 @@ class CandidatureController extends Controller
         if (!$this->peutGerer(Auth::user(), $candidature)) {
             return response()->json(['message' => 'Accès refusé à cette lettre.'], 403);
         }
+        if ($refus = $this->refusAnonyme($candidature)) return $refus;
         $chemin = $candidature->getAttributes()['lettre_fichier'] ?? null;
         if (!$chemin || !Storage::disk(self::DISQUE_CV)->exists($chemin)) {
             return response()->json(['message' => 'Aucune lettre jointe à cette candidature.'], 404);

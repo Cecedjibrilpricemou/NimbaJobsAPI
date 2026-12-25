@@ -28,6 +28,10 @@ class DroitsMembre
         'candidatures.accepter' => 'decider', 'candidatures.refuser' => 'decider', 'candidatures.statut' => 'decider',
         'candidatures.annuler_acceptation' => 'decider', 'petits_boulots.retenir' => 'decider', 'petits_boulots.refuser' => 'decider',
         'petits_boulots.terminer' => 'decider', 'petits_boulots.annuler' => 'decider',
+        // Lot 6.1 : notes internes (qui voit les candidatures), modèles de messages (qui décide)
+        'candidatures.notes' => 'candidatures', 'candidatures.notes.ajouter' => 'candidatures',
+        'candidatures.notes.modifier' => 'candidatures', 'candidatures.notes.supprimer' => 'candidatures',
+        'modeles.index' => 'decider', 'modeles.creer' => 'decider', 'modeles.modifier' => 'decider', 'modeles.supprimer' => 'decider',
         'stages.convention' => 'stages', 'stages.valider' => 'stages', 'stages.suivis' => 'stages', 'stages.commentaire' => 'stages',
         'stages.evaluation' => 'stages', 'stages.annuler' => 'stages', 'avis.repondre' => 'stages',
         'entreprise.parametre.update' => 'profil', 'pro.dossier.update' => 'profil', 'pro.dossier.soumettre' => 'profil',

@@ -72,6 +72,13 @@ class Historique
         'role_cree' => ['equipe', 'Rôle créé'],
         'role_modifie' => ['equipe', 'Rôle modifié'],
         'role_supprime' => ['equipe', 'Rôle supprimé'],
+        // Lot 6.1 : notes internes et modèles de messages (le texte n'est pas copié ici)
+        'note_ajoutee' => ['candidatures', 'Note interne ajoutée'],
+        'note_modifiee' => ['candidatures', 'Note interne modifiée'],
+        'note_supprimee' => ['candidatures', 'Note interne retirée'],
+        'modele_cree' => ['candidatures', 'Modèle de message créé'],
+        'modele_modifie' => ['candidatures', 'Modèle de message modifié'],
+        'modele_supprime' => ['candidatures', 'Modèle de message supprimé'],
         'demande_pass' => ['abonnement', 'Demande de paiement créée'],
         'paiement_declare' => ['abonnement', 'Paiement déclaré'],
         'demande_annulee' => ['abonnement', 'Demande de paiement annulée'],

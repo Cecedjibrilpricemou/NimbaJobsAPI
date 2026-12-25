@@ -129,6 +129,22 @@ class Candidature extends Model
         return $this->belongsTo(User::class);
     }
 
+    /** Lot 6.1 : nom montré à l'entreprise (« Candidature n°12 » si le CV est anonyme) */
+    public function nomPourEntreprise(): string
+    {
+        if (\App\Services\Anonymat::estAnonyme($this)) {
+            return \App\Services\Anonymat::libelle($this);
+        }
+        $profil = $this->user?->profile;
+        return trim(($profil->prenom ?? '') . ' ' . ($profil->nom ?? '')) ?: ($this->user?->email ?? 'Candidat');
+    }
+
+    /** Lot 6.1 : notes internes de l'équipe */
+    public function notes(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(NoteCandidature::class);
+    }
+
     /**
      * Supprime du disque les PDF d'une liste de candidatures.
      *
