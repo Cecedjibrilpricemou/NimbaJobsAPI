@@ -31,6 +31,8 @@ class Profile extends Model
             'competences' => 'array', 'date_naissance' => 'date:Y-m-d', 'alertes_email' => 'boolean', 'alertes_envoyees_le' => 'datetime',
             // Point 4 : contenu du CV généré
             'experiences' => 'array', 'formations' => 'array', 'langues' => 'array', 'liens' => 'array', 'cv_genere_le' => 'datetime',
+            // Lot 11.1 : présent dans la CVthèque (choix du candidat)
+            'cvtheque' => 'boolean', 'cvtheque_depuis' => 'datetime',
         ];
     }
 

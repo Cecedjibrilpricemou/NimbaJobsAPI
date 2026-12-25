@@ -100,6 +100,8 @@ Route::get('offre', [OffreController::class, 'index'])->name('offres.index');
 Route::get('offresafficher', [OffreController::class, 'toutesLesOffresPaginees'])->name('offres.paginees');
 // Priorité 2 : pages publiques partageables (offre, entreprise)
 Route::get('public/offres/{id}', [OffreController::class, 'publique'])->whereNumber('id')->name('public.offres.show');
+// Lot 11.1 : le navigateur signale l'ouverture de l'offre (compteur de vues par jour)
+Route::post('public/offres/{id}/vue', [\App\Http\Controllers\StatistiquesOffreController::class, 'vue'])->whereNumber('id')->middleware('throttle:120,1,vues-offres')->name('public.offres.vue');
 Route::get('public/entreprises/{id}', [OffreController::class, 'entreprisePublique'])->whereNumber('id')->name('public.entreprises.show');
 // Point 5 : vérification publique d'une attestation de stage (code imprimé sur le PDF)
 Route::get('public/attestations/{code}', [\App\Http\Controllers\StageController::class, 'verifier'])
@@ -217,6 +219,9 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
     Route::middleware('etudiant')->group(function () {
         // Offres recommandées selon le profil (même calcul que les alertes email)
         Route::get('recommandations', [\App\Http\Controllers\RecommandationController::class, 'index'])->name('recommandations');
+        // Lot 11.1 : figurer ou non dans la CVthèque, voir qui a contacté
+        Route::get('cvtheque', [\App\Http\Controllers\CvthequeController::class, 'moi'])->name('etudiant.cvtheque');
+        Route::put('cvtheque', [\App\Http\Controllers\CvthequeController::class, 'reglage'])->middleware('throttle:30,60,cvtheque-reglage')->name('etudiant.cvtheque.modifier');
         Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
         Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
         // Lot 7.1 : expériences vérifiées (masquer ou afficher, jamais modifier)
@@ -314,6 +319,11 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         // Lot 4 : les offres de l'entreprise connectée (avec le nombre de candidatures).
         // Avant, l'écran "Mes offres" affichait la liste publique de TOUTES les entreprises.
         Route::get('entreprise/me/offres', [OffreController::class, 'mesOffres'])->name('entreprise.offres');
+        // Lot 11.1 : statistiques d'une offre, CVthèque
+        Route::get('entreprise/me/offres/{id}/statistiques', [\App\Http\Controllers\StatistiquesOffreController::class, 'show'])->whereNumber('id')->name('offres.statistiques');
+        Route::get('entreprise/me/cvtheque', [\App\Http\Controllers\CvthequeController::class, 'chercher'])->middleware('throttle:120,60,cvtheque')->name('cvtheque.chercher');
+        Route::post('entreprise/me/cvtheque/{userId}/contacter', [\App\Http\Controllers\CvthequeController::class, 'contacter'])->whereNumber('userId')
+            ->middleware('throttle:60,60,cvtheque-contact')->name('cvtheque.contacter');
 
         // Compteurs du tableau de bord entreprise
         Route::get('entrepriseoffre', [AuthController::class, 'nombreOffresPubliees'])->name('entreprise.stats.offres_legacy');
