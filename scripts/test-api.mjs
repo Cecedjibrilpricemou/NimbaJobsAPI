@@ -476,6 +476,26 @@ console.log('--- Lot 5.1 : historique d\'activité');
   check('Historique : aucune route de suppression', await call('DELETE', '/entreprise/me/historique', { token: tEnt }), 405);
 }
 
+console.log('--- Lot 5.2 : historique (formule, export, contrôle admin)');
+{
+  const h = (await call('GET', '/entreprise/me/historique', { token: tEnt })).body ?? {};
+  const champs = 'limite_jours' in h && 'lignes_masquees' in h && typeof h.export_possible === 'boolean';
+  champs ? ok++ : ko++; console.log(`${champs ? '✅' : '❌'} Historique : limite selon la formule et export indiqués`);
+  const exp = await call('GET', '/entreprise/me/historique/export', { token: tEnt });
+  const attendu = h.export_possible ? 200 : 403;
+  check(`Export CSV (${h.export_possible ? 'Pass' : 'Gratuit : refusé'})`, exp, attendu);
+  if (h.export_possible) {
+    const csv = typeof exp.body === 'string' && exp.body.replace(/^\uFEFF/, '').startsWith('Date;Heure;Personne');
+    csv ? ok++ : ko++; console.log(`${csv ? '✅' : '❌'} Export : en-têtes CSV`);
+  }
+  check('Export : plus d\'un an refusé', await call('GET', '/entreprise/me/historique/export?du=2025-01-01&au=2026-06-30', { token: tEnt }), h.export_possible ? 422 : 403);
+  check('Entreprise -> contrôle admin refusé', await call('GET', `/admin/entreprises/${userEnt?.id}/historique/verifier`, { token: tEnt }), 403);
+  check('Admin -> historique de l\'entreprise', await call('GET', `/admin/entreprises/${userEnt?.id}/historique`, { token: tAdm }), 200);
+  const v = check('Admin -> vérifier l\'intégrité', await call('GET', `/admin/entreprises/${userEnt?.id}/historique/verifier`, { token: tAdm }), 200);
+  const intacte = v.body?.intacte === true && v.body?.lignes_verifiees > 0;
+  intacte ? ok++ : ko++; console.log(`${intacte ? '✅' : '❌'} Chaîne intacte (${v.body?.lignes_verifiees} lignes)`);
+}
+
 console.log('--- Lot 3.2 : mise en avant « À la une »');
 {
   const corpsUne = { ...LIEU, titre: `Offre à la une ${t}`, description: 'Offre pour tester la mise en avant', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin };

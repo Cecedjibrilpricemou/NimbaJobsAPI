@@ -19,6 +19,12 @@ class Historique
 {
     public const PAR_PAGE = 50;
 
+    /** Lot 5.2 : jours visibles avec la formule Gratuit (tout reste enregistré) */
+    public const JOURS_GRATUIT = 90;
+
+    /** Lot 5.2 : un export couvre au plus un an */
+    public const JOURS_EXPORT_MAX = 366;
+
     /** Types d'action (filtre « type ») */
     public const CATEGORIES = [
         'offres' => 'Offres',
@@ -163,10 +169,22 @@ class Historique
         return ['user_id' => $auteur->id, 'auteur_type' => 'proprietaire', 'auteur_nom' => null, 'auteur_email' => $auteur->email, 'auteur_role' => 'Propriétaire'];
     }
 
-    /** Liste filtrée, les plus récentes d'abord */
-    public static function liste(Entreprise $entreprise, array $filtres): array
+    /** Lot 5.2 : jours visibles selon la formule (null = tout l'historique) */
+    public static function limiteJours(Entreprise $entreprise): ?int
     {
-        $requete = HistoriqueActivite::where('entreprise_id', $entreprise->id)
+        return Premium::formule($entreprise) === 'gratuit' ? self::JOURS_GRATUIT : null;
+    }
+
+    public static function exportPossible(Entreprise $entreprise): bool
+    {
+        return self::limiteJours($entreprise) === null;
+    }
+
+    /** Requête filtrée (page, export) ; $limiteJours cache les lignes plus anciennes */
+    public static function requete(Entreprise $entreprise, array $filtres, ?int $limiteJours = null)
+    {
+        return HistoriqueActivite::where('entreprise_id', $entreprise->id)
+            ->when($limiteJours, fn ($q, $j) => $q->where('cree_le', '>=', now()->subDays($j)->startOfDay()))
             ->when($filtres['personne'] ?? null, fn ($q, $p) => $p === 'equipe-plateforme'
                 ? $q->whereIn('auteur_type', ['admin', 'systeme']) : $q->where('user_id', (int) $p)->whereNotIn('auteur_type', ['admin', 'systeme']))
             ->when($filtres['type'] ?? null, fn ($q, $t) => $q->where('categorie', $t))
@@ -178,7 +196,12 @@ class Historique
                     ->orWhereRaw('LOWER(auteur_email) LIKE ?', [$mot]));
             })
             ->orderByDesc('id');
-        $page = $requete->paginate(self::PAR_PAGE);
+    }
+
+    /** Liste filtrée, les plus récentes d'abord */
+    public static function liste(Entreprise $entreprise, array $filtres, ?int $limiteJours = null): array
+    {
+        $page = self::requete($entreprise, $filtres, $limiteJours)->paginate(self::PAR_PAGE);
 
         $personnes = HistoriqueActivite::where('entreprise_id', $entreprise->id)->whereNotIn('auteur_type', ['admin', 'systeme'])
             ->whereNotNull('user_id')->orderByDesc('id')->get(['user_id', 'auteur_nom', 'auteur_email'])
@@ -193,7 +216,55 @@ class Historique
             'page' => $page->currentPage(), 'pages' => $page->lastPage(), 'total' => $page->total(), 'par_page' => self::PAR_PAGE,
             'personnes' => $personnes,
             'types' => collect(self::CATEGORIES)->map(fn ($l, $v) => ['valeur' => $v, 'libelle' => $l])->values(),
+            'limite_jours' => $limiteJours,
+            // Lignes enregistrées mais plus anciennes que la limite (visibles avec un Pass)
+            'lignes_masquees' => $limiteJours ? HistoriqueActivite::where('entreprise_id', $entreprise->id)
+                ->where('cree_le', '<', now()->subDays($limiteJours)->startOfDay())->count() : 0,
         ];
+    }
+
+    /** Texte des détails d'une ligne (export) */
+    public static function texteDetails(?array $d): string
+    {
+        if (!$d) {
+            return '';
+        }
+        $texte = fn ($v) => is_array($v) ? implode(', ', $v) : (string) $v;
+        $parties = [];
+        if (array_key_exists('avant', $d) || array_key_exists('apres', $d)) {
+            $parties[] = ($texte($d['avant'] ?? '') ?: '—') . ' → ' . ($texte($d['apres'] ?? '') ?: '—');
+        }
+        foreach (['date_entretien' => 'Entretien', 'role' => 'Rôle', 'permissions' => 'Permissions', 'ancien_titre' => 'Ancien titre',
+            'ancien_nom' => 'Ancien nom', 'motif' => 'Motif'] as $cle => $libelle) {
+            if (!empty($d[$cle])) {
+                $parties[] = "{$libelle} : " . $texte($d[$cle]);
+            }
+        }
+        return implode(' · ', $parties);
+    }
+
+    /**
+     * Lot 5.2 : contrôle de la chaîne, de la première ligne à la dernière.
+     * Renvoie si elle est intacte et, sinon, la première ligne en cause.
+     */
+    public static function verifier(Entreprise $entreprise): array
+    {
+        $precedente = null;
+        $n = 0;
+        $erreur = null;
+        foreach (HistoriqueActivite::where('entreprise_id', $entreprise->id)->orderBy('id')->lazyById(500) as $ligne) {
+            $n++;
+            if ($ligne->empreinte_precedente !== $precedente) {
+                $erreur = ['id' => $ligne->id, 'cree_le' => $ligne->cree_le, 'raison' => 'Une ligne manque ou a été déplacée juste avant celle-ci.'];
+            } elseif (!hash_equals($ligne->empreinte, self::empreinteDe($ligne))) {
+                $erreur = ['id' => $ligne->id, 'cree_le' => $ligne->cree_le, 'raison' => 'Le contenu de cette ligne a été modifié.'];
+            }
+            if ($erreur) {
+                break;
+            }
+            $precedente = $ligne->empreinte;
+        }
+        return ['intacte' => $erreur === null, 'lignes_verifiees' => $n, 'premiere_erreur' => $erreur, 'verifie_le' => now()];
     }
 
     private static function plateforme(): string
