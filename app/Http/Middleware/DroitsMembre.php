@@ -47,6 +47,10 @@ class DroitsMembre
         'bureau.clients' => 'bureau', 'bureau.clients.show' => 'bureau', 'bureau.dossiers' => 'bureau', 'bureau.dossiers.show' => 'bureau',
         'bureau.clients.creer' => 'bureau_gerer', 'bureau.clients.modifier' => 'bureau_gerer', 'bureau.clients.supprimer' => 'bureau_gerer',
         'bureau.dossiers.creer' => 'bureau_gerer', 'bureau.dossiers.modifier' => 'bureau_gerer',
+        // Lot 8.2 : documents (la suppression définitive est en plus réservée au propriétaire)
+        'bureau.documents' => 'bureau', 'bureau.documents.telecharger' => 'bureau', 'bureau.corbeille' => 'bureau',
+        'bureau.documents.ajouter' => 'bureau_gerer', 'bureau.documents.corbeille' => 'bureau_gerer', 'bureau.documents.restaurer' => 'bureau_gerer',
+        'bureau.documents.supprimer' => 'bureau_gerer', 'bureau.liens.creer' => 'bureau_gerer', 'bureau.liens.desactiver' => 'bureau_gerer',
     ];
 
     /** Réservé au propriétaire : supprimer ou exporter le compte de l'entreprise */
