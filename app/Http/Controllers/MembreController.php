@@ -218,6 +218,7 @@ class MembreController extends Controller
             return response()->json(['message' => "Cette personne n'a pas d'accès actif."], 422);
         }
         Membres::retirer($membre, Auth::user(), $motif);
+        \App\Services\Historique::noter($membre->entreprise, 'membre_retire', trim("{$membre->prenom} {$membre->nom}"), ['motif' => $motif], Auth::user());
         return response()->json(['message' => "Accès de {$membre->prenom} {$membre->nom} coupé.", ...Membres::liste($membre->entreprise)]);
     }
 

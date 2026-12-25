@@ -255,6 +255,7 @@ class Premium
                     "{$demande->credits} crédits sont ajoutés à votre compte, valables jusqu'au " . self::jour(now()->addMonths(self::VALIDITE_CREDITS_MOIS)) . '. 1 crédit = 1 offre de plus.'];
             }
             self::journal($entreprise, 'demande_validee', ['demande' => $demande->reference, 'objet' => $demande->libelle()], $admin);
+            Historique::noter($entreprise, 'paiement_valide', $demande->libelle() . " (réf. {$demande->reference})", [], $admin);
             self::emailEntreprise($entreprise, 'Paiement reçu : ' . $demande->libelle(), 'Merci, votre paiement est reçu', $lignes);
         });
     }
@@ -278,6 +279,7 @@ class Premium
         return DB::transaction(function () use ($entreprise, $formule, $mois, $admin, $motif) {
             $a = self::ajouterPass($entreprise, $formule, $mois, $admin, 'offert', $motif);
             self::journal($entreprise, 'pass_offert', ['formule' => $formule, 'mois' => $mois, 'motif' => $motif], $admin);
+            Historique::noter($entreprise, 'pass_offert', 'Pass ' . ucfirst($formule) . " {$mois} mois", [], $admin);
             self::emailEntreprise($entreprise, 'Un pass vous est offert', 'Votre Pass ' . ucfirst($formule) . ' est actif', [
                 'Le Pass ' . ucfirst($formule) . " de {$mois} mois vous est offert, du " . self::jour($a->debut_le) . ' au ' . self::jour($a->fin_le) . '.',
                 'Offres illimitées et crédits de mise en avant inclus.',
