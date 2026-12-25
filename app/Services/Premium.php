@@ -347,7 +347,7 @@ class Premium
         return $a;
     }
 
-    private static function crediter(Entreprise $entreprise, int $quantite, Carbon $expire, string $origine, ?User $auteur, ?string $motif = null, ?DemandePaiement $demande = null, ?Abonnement $abonnement = null): void
+    public static function crediter(Entreprise $entreprise, int $quantite, Carbon $expire, string $origine, ?User $auteur, ?string $motif = null, ?DemandePaiement $demande = null, ?Abonnement $abonnement = null): void
     {
         LotCredit::create(['entreprise_id' => $entreprise->id, 'quantite' => $quantite, 'restant' => $quantite, 'expire_le' => $expire,
             'origine' => $origine, 'demande_id' => $demande?->id, 'abonnement_id' => $abonnement?->id, 'cree_par' => $auteur?->id, 'motif' => $motif]);
@@ -409,14 +409,14 @@ class Premium
             'action' => $action, 'details' => $details, 'auteur_id' => $auteur?->id]);
     }
 
-    private static function emailEntreprise(?Entreprise $entreprise, string $objet, string $titre, array $lignes, string $bouton = 'Voir mon abonnement'): void
+    public static function emailEntreprise(?Entreprise $entreprise, string $objet, string $titre, array $lignes, string $bouton = 'Voir mon abonnement', string $chemin = '/entreprisedashboard/abonnement'): void
     {
         $email = $entreprise?->user?->email;
         if (!$email) {
             return;
         }
         self::envoyer($email, new EmailSimple($objet, "Bonjour {$entreprise->nom_entreprise}", $titre, $lignes, self::plateforme(),
-            'Espace professionnel', $bouton, config('app.front_url') . '/entreprisedashboard/abonnement'));
+            'Espace professionnel', $bouton, config('app.front_url') . $chemin));
     }
 
     private static function envoyer(string $destinataire, EmailSimple $email): void
@@ -433,7 +433,7 @@ class Premium
         return number_format($montant, 0, ',', ' ') . ' ' . $devise;
     }
 
-    private static function jour(Carbon $date): string
+    public static function jour(Carbon $date): string
     {
         return $date->copy()->timezone('Africa/Conakry')->format('d/m/Y');
     }
