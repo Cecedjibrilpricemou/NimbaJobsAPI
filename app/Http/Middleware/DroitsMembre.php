@@ -43,6 +43,8 @@ class DroitsMembre
         'historique.index' => 'historique', 'historique.export' => 'historique',
         'entreprise.abonnement' => 'abonnement', 'entreprise.demandes.store' => 'abonnement', 'entreprise.demandes.paiement' => 'abonnement',
         'entreprise.demandes.annuler' => 'abonnement',
+        // Lot 11.1 : statistiques d'offre, CVthèque (chercher = voir les candidatures, contacter = décider)
+        'offres.statistiques' => 'candidatures', 'cvtheque.chercher' => 'candidatures', 'cvtheque.contacter' => 'decider',
         // Lot 8.1 : NimbaJobs Bureau
         'bureau.clients' => 'bureau', 'bureau.clients.show' => 'bureau', 'bureau.dossiers' => 'bureau', 'bureau.dossiers.show' => 'bureau',
         'bureau.clients.creer' => 'bureau_gerer', 'bureau.clients.modifier' => 'bureau_gerer', 'bureau.clients.supprimer' => 'bureau_gerer',
