@@ -147,6 +147,8 @@ class BureauDossierController extends Controller
             'equipe' => Bureau::equipe($entreprise),
             'limite' => Bureau::limite($entreprise),
             'en_cours' => Bureau::enCours($entreprise),
+            // Responsable proposé par défaut à la création
+            'moi' => Auth::id(),
         ];
     }
 

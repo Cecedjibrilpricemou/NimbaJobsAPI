@@ -124,7 +124,8 @@ class BureauTest extends TestCase
         }
         $this->comme($this->patron)->postJson('/api/bureau/dossiers', ['titre' => 'Un de trop'])
             ->assertStatus(422)->assertJsonPath('limite_dossiers', true);
-        $this->comme($this->patron)->getJson('/api/bureau/dossiers')->assertJsonPath('limite', 10)->assertJsonPath('en_cours', 10);
+        $this->comme($this->patron)->getJson('/api/bureau/dossiers')->assertJsonPath('limite', 10)->assertJsonPath('en_cours', 10)
+            ->assertJsonPath('moi', $this->patron->id);
 
         // Terminer libère une place ; rouvrir au-delà est refusé
         $premier = BureauDossier::where('numero', 1)->value('id');
