@@ -269,6 +269,7 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         Route::get('entreprise/me/candidatures/count', [OffreController::class, 'countMyCandidatures'])->name('entreprise.stats.candidatures');
         // Lot 2.1 : candidatures sans réponse depuis plus de 10 jours (alerte du tableau de bord)
         Route::get('entreprise/me/candidatures/en-retard', [OffreController::class, 'candidaturesEnRetard'])->name('entreprise.stats.en_retard');
+        Route::get('entreprise/me/reactivite', [OffreController::class, 'maReactivite'])->name('entreprise.stats.reactivite');
         Route::get('entreprise/me/candidatures/validees/count', [OffreController::class, 'countValidatedCandidatures'])->name('entreprise.stats.validees');
         Route::get('entreprise/me/candidatures/refusees/count', [OffreController::class, 'countRefusedCandidatures'])->name('entreprise.stats.refusees');
     });

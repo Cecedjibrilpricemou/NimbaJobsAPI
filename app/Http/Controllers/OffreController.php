@@ -393,7 +393,9 @@ public function publique(string $id)
     $offre->rafraichirStatut();
     $offre->entreprise?->makeHidden('statut');
 
-    return response()->json([...$offre->toArray(), 'entreprise_nom' => $offre->nomRecruteur(), 'publie_par' => $offre->auteurPublic()]);
+    return response()->json([...$offre->toArray(), 'entreprise_nom' => $offre->nomRecruteur(), 'publie_par' => $offre->auteurPublic(),
+        // Lot 2.2 : taux et délai de réponse de l'entreprise (null sous 5 candidatures)
+        'reactivite' => $offre->entreprise ? \App\Services\Reactivite::pour($offre->entreprise) : null]);
 }
 
 /**
@@ -420,6 +422,8 @@ public function entreprisePublique(string $id)
         'offres' => $offres->sortBy(fn ($o) => $o->statut === 'expire' ? 1 : 0)->values(),
         // Point 15 : avis publiés (après modération)
         'avis' => AvisController::synthese($entreprise),
+        // Lot 2.2 : taux et délai de réponse (null sous 5 candidatures)
+        'reactivite' => \App\Services\Reactivite::pour($entreprise),
     ]);
 }
 
@@ -491,6 +495,16 @@ public function cloturer(string $id)
         'en_attente' => $attente,
         'offre' => $offre->fresh(),
     ]);
+}
+
+/** Lot 2.2 : réactivité de l'entreprise connectée (score, ou candidatures qui manquent) */
+public function maReactivite()
+{
+    $entreprise = Auth::user()->entreprise;
+    if (!$entreprise) {
+        return response()->json(['message' => 'Aucune entreprise liée à ce compte.'], 403);
+    }
+    return response()->json(\App\Services\Reactivite::detail($entreprise));
 }
 
 /** Lot 2.1 : alerte du tableau de bord (candidatures sans réponse depuis plus de 10 jours) */

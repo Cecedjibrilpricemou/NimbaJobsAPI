@@ -54,6 +54,13 @@ Artisan::command('candidatures:cloturer', function () {
 })->purpose('Clôture des candidatures et réponses automatiques aux candidats sans réponse');
 \Illuminate\Support\Facades\Schedule::command('candidatures:cloturer')->hourly()->withoutOverlapping();
 
+// Lot 2.2 : rappel groupé aux entreprises (candidats sans réponse depuis 7 jours, au plus tous les 3 jours)
+Artisan::command('candidatures:rappeler', function () {
+    $n = \App\Services\Reactivite::envoyerRappels();
+    $this->info("{$n} rappel(s) envoyé(s) aux entreprises.");
+})->purpose('Rappelle aux entreprises les candidats qui attendent une réponse');
+\Illuminate\Support\Facades\Schedule::command('candidatures:rappeler')->dailyAt('09:00')->withoutOverlapping();
+
 // Alertes email : nouvelles offres correspondant au profil, une fois par jour
 Artisan::command('alertes:envoyer', function () {
     $n = \App\Services\AlertesOffres::envoyer();

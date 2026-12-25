@@ -1185,6 +1185,19 @@ console.log('--- Respect du candidat : date limite, clôture, alerte');
   const compteOk = Array.isArray(mesCl.body) && mesCl.body.every((o) => 'candidatures_en_retard_count' in o);
   compteOk ? ok++ : ko++; console.log(`${compteOk ? '✅' : '❌'} Mes offres : nombre de candidatures en retard`);
   check('Supprimer l\'offre clôturée (le candidat est prévenu)', await call('DELETE', `/offre/${idCl}`, { token: tEnt }), 200);
+
+  // Lot 2.2 : réactivité (taux et délai de réponse)
+  const reac = check('Entreprise -> sa réactivité', await call('GET', '/entreprise/me/reactivite', { token: tEnt }), 200);
+  const reacOk = reac.body?.minimum === 5 && Number.isInteger(reac.body?.candidatures_comptees) && 'score' in (reac.body ?? {});
+  reacOk ? ok++ : ko++; console.log(`${reacOk ? '✅' : '❌'} Réactivité : score (ou nombre de candidatures comptées) et minimum de 5`);
+  check('Étudiant -> réactivité d\'une entreprise refusé', await call('GET', '/entreprise/me/reactivite', { token: tEtu }), 403);
+  const idEntPub = mesCl.body?.[0]?.entreprise_id;
+  const pageEnt = check('Page publique de l\'entreprise', await call('GET', `/public/entreprises/${idEntPub}`), 200);
+  const reacPub = 'reactivite' in (pageEnt.body ?? {});
+  reacPub ? ok++ : ko++; console.log(`${reacPub ? '✅' : '❌'} Page publique : réactivité présente (null sous 5 candidatures)`);
+  const listeReac = await call('GET', '/entrepriseliste', { token: tAdm });
+  const colonneOk = (listeReac.body?.liste_des_entreprises ?? []).every((u) => 'reactivite' in u);
+  colonneOk ? ok++ : ko++; console.log(`${colonneOk ? '✅' : '❌'} Back-office : réactivité de chaque entreprise`);
 }
 
 console.log('--- Données personnelles : export et suppression du compte');
