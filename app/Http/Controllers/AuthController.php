@@ -295,6 +295,10 @@ class AuthController extends Controller
         }
 
         $token = Auth::login($user);
+        // Lot 5.1 : connexion notée dans l'historique de l'entreprise (propriétaire ou membre)
+        if ($user->role === 'entreprise') {
+            \App\Services\Historique::noter($user->entreprise, 'connexion', null, [], $user);
+        }
 
         return response()->json([
             'message' => 'Connexion réussie',

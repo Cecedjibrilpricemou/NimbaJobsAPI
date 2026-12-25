@@ -458,6 +458,24 @@ console.log('--- Lot 4.2 : rôles personnalisés');
   check('Supprimer le rôle (plus donné)', await call('DELETE', `/entreprise/me/roles/${role?.id}`, { token: tEnt }), 200);
 }
 
+console.log('--- Lot 5.1 : historique d\'activité');
+{
+  check('Étudiant -> historique refusé', await call('GET', '/entreprise/me/historique', { token: tEtu }), 403);
+  const h = check('Propriétaire -> historique', await call('GET', '/entreprise/me/historique', { token: tEnt }), 200);
+  const actions = (h.body?.lignes ?? []).map((l) => l.action);
+  const attendues = ['role_supprime', 'membre_retire', 'role_modifie', 'membre_arrive', 'membre_invite', 'role_cree', 'connexion'];
+  const toutes = attendues.every((a) => actions.includes(a));
+  toutes ? ok++ : ko++; console.log(`${toutes ? '✅' : '❌'} Actions de l'équipe et connexions notées`, toutes ? '' : JSON.stringify(actions.slice(0, 15)));
+  const premiere = h.body?.lignes?.[0];
+  const avecPersonne = premiere?.action === 'role_supprime' && premiere?.auteur?.role === 'Propriétaire' && premiere?.objet === `Chargé RH ${t}`;
+  avecPersonne ? ok++ : ko++; console.log(`${avecPersonne ? '✅' : '❌'} Dernière ligne : rôle supprimé par le propriétaire`);
+  const equipe = check('Historique filtré (type Équipe)', await call('GET', '/entreprise/me/historique?type=equipe', { token: tEnt }), 200);
+  const filtre = (equipe.body?.lignes ?? []).length > 0 && equipe.body.lignes.every((l) => l.categorie === 'equipe');
+  filtre ? ok++ : ko++; console.log(`${filtre ? '✅' : '❌'} Filtre par type`);
+  check('Historique : type inconnu refusé', await call('GET', '/entreprise/me/historique?type=inconnu', { token: tEnt }), 422);
+  check('Historique : aucune route de suppression', await call('DELETE', '/entreprise/me/historique', { token: tEnt }), 405);
+}
+
 console.log('--- Lot 3.2 : mise en avant « À la une »');
 {
   const corpsUne = { ...LIEU, titre: `Offre à la une ${t}`, description: 'Offre pour tester la mise en avant', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin };

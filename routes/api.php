@@ -117,7 +117,7 @@ Route::get('nombre-entreprises', [UserController::class, 'nombreEntreprises'])->
  | 2. ROUTES AUTHENTIFIÉES (tout utilisateur connecté)
  * ====================================================================== */
 // compte.actif : une entreprise bloquée perd l'accès même avec une session ouverte (lot A2)
-Route::middleware(['auth:api', 'compte.actif', 'droits.membre'])->group(function () {
+Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->group(function () {
 
     // Session JWT
     Route::post('logout', [AuthController::class, 'logout'])->name('auth.logout');
@@ -288,6 +288,8 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre'])->group(function
         Route::put('entreprise/me/membres/{id}', [\App\Http\Controllers\MembreController::class, 'modifier'])->whereNumber('id')->name('membres.modifier');
         Route::post('entreprise/me/membres/{id}/retirer', [\App\Http\Controllers\MembreController::class, 'retirer'])->whereNumber('id')->name('membres.retirer');
         Route::put('entreprise/me/membres/{id}/lecture-seule', [\App\Http\Controllers\MembreController::class, 'lectureSeule'])->whereNumber('id')->name('membres.lecture_seule');
+        // Lot 5.1 : historique d'activité (lecture seule)
+        Route::get('entreprise/me/historique', [\App\Http\Controllers\HistoriqueController::class, 'index'])->name('historique.index');
         // Lot 4.2 : rôles personnalisés
         Route::post('entreprise/me/roles', [\App\Http\Controllers\MembreController::class, 'creerRole'])->middleware('throttle:30,60,roles')->name('roles.creer');
         Route::put('entreprise/me/roles/{id}', [\App\Http\Controllers\MembreController::class, 'modifierRole'])->whereNumber('id')->name('roles.modifier');

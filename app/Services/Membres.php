@@ -32,10 +32,11 @@ class Membres
         'profil' => "Modifier le profil de l'entreprise",
         'membres' => 'Gérer les membres et les rôles',
         'abonnement' => "Gérer l'abonnement et les paiements",
+        'historique' => "Voir l'historique",
     ];
 
     public const ROLES = [
-        'administrateur' => ['libelle' => 'Administrateur', 'permissions' => ['offres', 'candidatures', 'decider', 'stages', 'profil', 'membres']],
+        'administrateur' => ['libelle' => 'Administrateur', 'permissions' => ['offres', 'candidatures', 'decider', 'stages', 'profil', 'membres', 'historique']],
         'recruteur' => ['libelle' => 'Recruteur', 'permissions' => ['offres', 'candidatures', 'decider']],
         'lecteur' => ['libelle' => 'Lecteur', 'permissions' => ['candidatures']],
     ];
@@ -307,6 +308,7 @@ class Membres
                 $user->forceFill([...Conditions::acceptation(), 'email_verified_at' => now()])->save();
             }
             $membre->update(['user_id' => $user->id, 'retire_le' => null, 'retire_par' => null, 'motif_retrait' => null, 'statut' => Membre::ACTIF, 'accepte_le' => now(), 'jeton_hash' => null, 'jeton_expire_le' => null]);
+            Historique::noter($membre->entreprise, 'membre_arrive', trim("{$membre->prenom} {$membre->nom}"), ['role' => self::libelleRole($membre)], $user->fresh());
 
             $entreprise = $membre->entreprise;
             self::envoyer($entreprise->user?->email, new EmailSimple(
