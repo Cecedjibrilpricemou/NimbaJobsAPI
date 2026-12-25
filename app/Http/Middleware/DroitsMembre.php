@@ -43,6 +43,10 @@ class DroitsMembre
         'historique.index' => 'historique', 'historique.export' => 'historique',
         'entreprise.abonnement' => 'abonnement', 'entreprise.demandes.store' => 'abonnement', 'entreprise.demandes.paiement' => 'abonnement',
         'entreprise.demandes.annuler' => 'abonnement',
+        // Lot 8.1 : NimbaJobs Bureau
+        'bureau.clients' => 'bureau', 'bureau.clients.show' => 'bureau', 'bureau.dossiers' => 'bureau', 'bureau.dossiers.show' => 'bureau',
+        'bureau.clients.creer' => 'bureau_gerer', 'bureau.clients.modifier' => 'bureau_gerer', 'bureau.clients.supprimer' => 'bureau_gerer',
+        'bureau.dossiers.creer' => 'bureau_gerer', 'bureau.dossiers.modifier' => 'bureau_gerer',
     ];
 
     /** Réservé au propriétaire : supprimer ou exporter le compte de l'entreprise */

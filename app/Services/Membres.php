@@ -33,12 +33,15 @@ class Membres
         'membres' => 'Gérer les membres et les rôles',
         'abonnement' => "Gérer l'abonnement et les paiements",
         'historique' => "Voir l'historique",
+        // Lot 8.1 : NimbaJobs Bureau
+        'bureau' => 'Bureau : voir les clients et les dossiers',
+        'bureau_gerer' => 'Bureau : gérer les clients et les dossiers',
     ];
 
     public const ROLES = [
-        'administrateur' => ['libelle' => 'Administrateur', 'permissions' => ['offres', 'candidatures', 'decider', 'stages', 'profil', 'membres', 'historique']],
+        'administrateur' => ['libelle' => 'Administrateur', 'permissions' => ['offres', 'candidatures', 'decider', 'stages', 'profil', 'membres', 'historique', 'bureau', 'bureau_gerer']],
         'recruteur' => ['libelle' => 'Recruteur', 'permissions' => ['offres', 'candidatures', 'decider']],
-        'lecteur' => ['libelle' => 'Lecteur', 'permissions' => ['candidatures']],
+        'lecteur' => ['libelle' => 'Lecteur', 'permissions' => ['candidatures', 'bureau']],
     ];
 
     /** Membres autorisés en plus du propriétaire, selon la formule */
@@ -85,12 +88,15 @@ class Membres
         return self::role($membre->entreprise_id, $membre->role)['libelle'] ?? 'Rôle supprimé';
     }
 
-    /** Permissions cochées, nettoyées : « Décider » entraîne « Voir les candidatures » */
+    /** Permissions cochées, nettoyées : « Décider » entraîne « Voir les candidatures », « Bureau : gérer » entraîne « Bureau : voir » */
     public static function normaliserPermissions(array $permissions): array
     {
         $choisies = array_intersect(array_keys(self::PERMISSIONS), $permissions);
         if (in_array('decider', $choisies, true)) {
             $choisies[] = 'candidatures';
+        }
+        if (in_array('bureau_gerer', $choisies, true)) {
+            $choisies[] = 'bureau';
         }
         return array_values(array_intersect(array_keys(self::PERMISSIONS), $choisies));
     }
