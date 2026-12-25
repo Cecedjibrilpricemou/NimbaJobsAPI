@@ -227,7 +227,7 @@ node dist/myfront/server/server.mjs   # variables : PORT, API_INTERNE, SITE_URL,
 | Dossier / fichier | Contenu |
 |---|---|
 | `routes/api.php` | Toutes les routes, groupées par middleware : public, `auth:api`, `etudiant`, `entreprise`, `entreprise:dossier`, `adminentreprise`, `admin`, plus des limites de débit (`throttle:*`) |
-| `routes/console.php` | Commandes Artisan maison (`admin:assurer`, `alertes:envoyer`, `kyc:purger`) et planification |
+| `routes/console.php` | Commandes Artisan maison (`admin:assurer`, `alertes:envoyer`, `kyc:purger`, `candidatures:cloturer`) et planification |
 | `app/Http/Controllers` | `AuthController` (inscription, connexion, OTP), `OffreController`, `CandidatureController`, `ProfileController`, `CvController` (générateur de CV, PDF), `StageController` (dossiers stage, emploi, mission ; conventions ; attestations), `DossierEntrepriseController` et `KycAdminController` (vérification des entreprises), `ParametreController` (textes du site), `RecommandationController`, `SitemapController`, `CompteController` (export RGPD, suppression), `MotDePasseOublieController`, `SanteController` |
 | `app/Services` | Logique métier : `DossierStage`, `Recommandations`, `AlertesOffres`, `OtpConnexionService`, `ReinitialisationMotDePasseService`, `SuppressionCompte`, `CompteAdmin`, `NotificationEntreprise` |
 | `app/Models` | `User`, `Profile`, `Entreprise`, `DocumentEntreprise`, `HistoriqueKyc`, `Offre`, `Candidature`, `Stage`, `SuiviStage`, `Message`, `Parametre`, `OtpConnexion`, `ReinitialisationMotDePasse` |
@@ -384,6 +384,7 @@ Le détail complet se trouve dans `gestion-stage-api/deploy/README.md`.
 | 11 | **Front allégé** | Chargement initial de 840 à 484 kB (transfert 175 → 129 kB) : JavaScript de Bootstrap retiré (inutilisé), Bootstrap, Remix Icon et le thème de base réduits aux classes réellement utilisées (`npm run css:alleger`) |
 | 13 | **Tests navigateur (Playwright)** | Accueil, langue, thème, connexion avec code, inscription entreprise, pages publiques, administration (accès, impact, modération). Lancés dans la CI |
 | 12 | **Anglais + mode sombre/clair** | Bouton FR/EN et bouton de thème (auto, clair, sombre). Traduits : pages publiques, connexion, inscriptions, mot de passe oublié, menus des espaces, libellés partagés |
+| Premium 2.1 | **Respect du candidat : clôture et réponse automatique** | Date limite de candidature facultative (par défaut la date de début ; pour une bourse, la date de fin). Clôture manuelle définitive (`POST offre/{id}/cloturer`). Candidatures closes : l'entreprise est prévenue et a 7 jours (et 7 jours après un entretien) ; ensuite les candidatures sans réponse passent en `cloturee` avec un email poli au candidat (`candidatures:cloturer`, toutes les heures). Ces réponses automatiques ne comptent pas comme des réponses de l'entreprise (`repondue_le` reste vide). Petit boulot commencé : les personnes non retenues sont prévenues. Offre supprimée : les candidats sans réponse sont prévenus avant. Alerte des candidatures sans réponse depuis plus de 10 jours (`GET entreprise/me/candidatures/en-retard`, `candidatures_en_retard_count` dans « Mes offres », `en_attente_depuis` sur chaque candidature) |
 
 ---
 

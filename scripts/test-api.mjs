@@ -1158,6 +1158,35 @@ console.log('--- Petits boulots : répondre, retenir, numéros, désistement (A3
   check('Entreprise -> retirer la mission', await call('DELETE', `/petits-boulots/${idPb}`, { token: tEnt }), 200);
 }
 
+console.log('--- Respect du candidat : date limite, clôture, alerte');
+{
+  const hier = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  const corpsCl = { ...LIEU, titre: `Stage clôture ${t}`, description: 'Offre à clôturer', duree: '2 mois', location: 'Conakry', date_debut: fin, date_fin: fin };
+  check('Date limite de candidature dans le passé -> refusée', await call('POST', '/offre', { token: tEnt, body: { ...corpsCl, date_limite_candidature: hier } }), 422);
+  const oCl = check('Créer une offre avec une date limite', await call('POST', '/offre', { token: tEnt, body: { ...corpsCl, date_limite_candidature: today } }), 201);
+  const idCl = oCl.body.offre?.id;
+  const ouverte = oCl.body.offre?.candidatures_closes === false && String(oCl.body.offre?.date_limite_candidature ?? '').startsWith(today);
+  ouverte ? ok++ : ko++; console.log(`${ouverte ? '✅' : '❌'} Date limite enregistrée, candidatures ouvertes`);
+  check('Étudiant postule avant la clôture', await callForm('/postuler', tEtu, { offre_id: String(idCl), lettre_motivation: lettre, cv: pdf() }), [200, 201]);
+  check('Étudiant -> clôturer refusé', await call('POST', `/offre/${idCl}/cloturer`, { token: tEtu }), 403);
+  const cl = check('Entreprise -> clôturer les candidatures', await call('POST', `/offre/${idCl}/cloturer`, { token: tEnt }), 200);
+  const msgCl = String(cl.body?.message ?? '').includes('7 jours');
+  msgCl ? ok++ : ko++; console.log(`${msgCl ? '✅' : '❌'} Message : 7 jours pour répondre`);
+  check('Clôturer une deuxième fois -> refusé', await call('POST', `/offre/${idCl}/cloturer`, { token: tEnt }), 422);
+  const pubCl = await call('GET', `/public/offres/${idCl}`);
+  pubCl.body?.candidatures_closes === true ? ok++ : ko++; console.log(`${pubCl.body?.candidatures_closes === true ? '✅' : '❌'} Page publique : candidatures closes`);
+  const etuCl = check('Postuler après la clôture -> refusé', await callForm('/postuler', tEtu, { offre_id: String(idCl), lettre_motivation: lettre, cv: pdf() }), 422);
+  const msgClos = JSON.stringify(etuCl.body ?? '').includes('closes');
+  msgClos ? ok++ : ko++; console.log(`${msgClos ? '✅' : '❌'} Message : candidatures closes`);
+  const retard = check('Entreprise -> candidatures en attente depuis 10 jours', await call('GET', '/entreprise/me/candidatures/en-retard', { token: tEnt }), 200);
+  const retardOk = Number.isInteger(retard.body?.total) && retard.body?.jours === 10;
+  retardOk ? ok++ : ko++; console.log(`${retardOk ? '✅' : '❌'} Alerte : total et seuil de 10 jours`);
+  const mesCl = await call('GET', '/entreprise/me/offres', { token: tEnt });
+  const compteOk = Array.isArray(mesCl.body) && mesCl.body.every((o) => 'candidatures_en_retard_count' in o);
+  compteOk ? ok++ : ko++; console.log(`${compteOk ? '✅' : '❌'} Mes offres : nombre de candidatures en retard`);
+  check('Supprimer l\'offre clôturée (le candidat est prévenu)', await call('DELETE', `/offre/${idCl}`, { token: tEnt }), 200);
+}
+
 console.log('--- Données personnelles : export et suppression du compte');
 const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);
 const expOk = expEtu.body?.compte?.email === etu.email && expEtu.body?.compte?.conditions_acceptees?.version

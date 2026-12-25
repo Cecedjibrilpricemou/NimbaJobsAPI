@@ -147,9 +147,11 @@ public function index()
         'niveau_requis' => 'nullable|string|max:60',
         'experience' => ['nullable', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
         'date_debut' => 'required|date',
-        'date_fin' => 'required|date|after_or_equal:date_debut'
+        'date_fin' => 'required|date|after_or_equal:date_debut',
+        // Lot 2.1 : dernier jour pour postuler (facultatif, à défaut la date de début)
+        'date_limite_candidature' => 'nullable|date|after_or_equal:today|before_or_equal:date_fin',
 
-    ], [...Offre::MESSAGES_LIEN, ...Offre::MESSAGES_REMUNERATION]);
+    ], [...Offre::MESSAGES_LIEN, ...Offre::MESSAGES_REMUNERATION, ...self::MESSAGES_LIMITE]);
     // Lot 3 : bourse -> ni rémunération ni mode de travail ; couverture seulement pour une bourse
     $validatedData = Offre::preparerSelonType($validatedData, $validatedData['type'] ?? 'stage');
 
@@ -183,6 +185,7 @@ public function index()
         'organisme' => $pourOrganisme ? trim($validatedData['organisme']) : null,
         'lien_candidature' => $validatedData['lien_candidature'] ?? null,
         'date_fin' => $validatedData['date_fin'],
+        'date_limite_candidature' => $validatedData['date_limite_candidature'] ?? null,
         'type' => $validatedData['type'] ?? 'stage',
         'domaine' => $validatedData['domaine'] ?? null,
         'niveau_requis' => $validatedData['niveau_requis'] ?? null,
@@ -263,6 +266,8 @@ public function index()
         $user = Auth::user();
 
         if ($user->role === 'admin' || ($user->role === 'entreprise' && $user->entreprise && (int) $offre->entreprise_id === (int) $user->entreprise->id)) {
+            // Lot 2.1 : les candidats sans réponse sont prévenus avant la suppression
+            \App\Services\RespectCandidat::avantSuppression($offre);
             // Lot 2 : supprimer les CV PDF des candidatures de cette offre
             Candidature::supprimerFichiersCv($offre->candidatures);
             $offre->delete();
@@ -303,15 +308,21 @@ public function index()
         'experience' => ['nullable', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
                 'date_debut' => 'required|date',
                 'date_fin' => 'required|date|after_or_equal:date_debut',
+                'date_limite_candidature' => 'nullable|date|before_or_equal:date_fin',
                 // Offre d'organisme (sans entreprise) : nom et lien restent obligatoires
                 'lien_candidature' => Offre::regleLien(!$offre->entreprise_id),
                 ...(!$offre->entreprise_id ? ['organisme' => 'required|string|max:150'] : []),
-            ], [...Offre::MESSAGES_LIEN, ...Offre::MESSAGES_REMUNERATION]);
+            ], [...Offre::MESSAGES_LIEN, ...Offre::MESSAGES_REMUNERATION, ...self::MESSAGES_LIMITE]);
             // Champ absent = lien retiré (on postule de nouveau sur Nimba Jobs)
             $validatedData['lien_candidature'] ??= null;
+            $validatedData['date_limite_candidature'] ??= null;
             $validatedData = Offre::preparerSelonType($validatedData, $type);
 
             $offre->update($validatedData);
+            // Lot 2.1 : date limite repoussée -> candidatures rouvertes (sauf clôture manuelle, définitive)
+            if ($offre->cloture_notifiee_le && !$offre->cloturee_le && !$offre->candidaturesCloses()) {
+                $offre->forceFill(['cloture_notifiee_le' => null])->save();
+            }
             // Lot 2 : statut recalculé APRÈS la modification (les dates ont pu changer)
             $offre->dateverify();
             $enVerification = \App\Services\Moderation::verifierTexte($offre, $user);
@@ -430,6 +441,8 @@ public function mesOffres()
         ->withCount([
             'candidatures',
             'candidatures as candidatures_en_attente_count' => fn ($q) => $q->where('status', Candidature::STATUS_EN_ATTENTE),
+            // Lot 2.1 : candidatures sans réponse depuis plus de 10 jours
+            'candidatures as candidatures_en_retard_count' => fn ($q) => self::enRetard($q),
         ])
         ->latest()
         ->get();
@@ -437,6 +450,60 @@ public function mesOffres()
     $offres->each->rafraichirStatut(); // statut à jour, sans écriture en base
 
     return response()->json($offres);
+}
+
+/** Lot 2.1 : messages de la date limite de candidature */
+private const MESSAGES_LIMITE = [
+    'date_limite_candidature.after_or_equal' => "La date limite de candidature ne peut pas être dans le passé.",
+    'date_limite_candidature.before_or_equal' => "La date limite de candidature doit être avant la date de fin.",
+];
+
+/** Lot 2.1 : candidatures sans réponse depuis plus de 10 jours (ni entretien, ni décision) */
+private static function enRetard($q)
+{
+    return $q->whereIn('status', [Candidature::STATUS_EN_ATTENTE, Candidature::STATUS_VUE])
+        ->where('created_at', '<=', now()->subDays(Candidature::JOURS_ALERTE));
+}
+
+/**
+ * Lot 2.1 : clôture manuelle des candidatures (définitive). Les candidats sans
+ * réponse recevront une réponse automatique dans 7 jours.
+ */
+public function cloturer(string $id)
+{
+    $offre = $this->offreGerable($id);
+    if (!$offre) {
+        return response()->json(['message' => "L'offre n'existe pas."], 404);
+    }
+    if ($offre->estPetitBoulot()) {
+        return response()->json(['message' => 'Un petit boulot se clôt de lui-même au début de la mission.'], 422);
+    }
+    if ($offre->cloturee_le) {
+        return response()->json(['message' => 'Les candidatures de cette offre sont déjà clôturées.'], 422);
+    }
+    $attente = \App\Services\RespectCandidat::cloturer($offre);
+    $jours = \App\Services\RespectCandidat::JOURS_SURSIS;
+
+    return response()->json([
+        'message' => $attente
+            ? ($attente === 1 ? '1 candidat attend' : "{$attente} candidats attendent") . " une réponse : vous avez {$jours} jours pour leur répondre. Ensuite, ils recevront une réponse automatique."
+            : 'Candidatures clôturées.',
+        'en_attente' => $attente,
+        'offre' => $offre->fresh(),
+    ]);
+}
+
+/** Lot 2.1 : alerte du tableau de bord (candidatures sans réponse depuis plus de 10 jours) */
+public function candidaturesEnRetard()
+{
+    $entreprise = Auth::user()->entreprise;
+    if (!$entreprise) {
+        return response()->json(['message' => 'Aucune entreprise liée à ce compte.'], 403);
+    }
+    $total = self::enRetard(Candidature::whereHas('offre', fn ($q) => $q->where('entreprise_id', $entreprise->id)
+        ->where('type', '!=', Offre::TYPE_PETIT_BOULOT)))->count();
+
+    return response()->json(['total' => $total, 'jours' => Candidature::JOURS_ALERTE]);
 }
 
 // les offre par entreprises 
