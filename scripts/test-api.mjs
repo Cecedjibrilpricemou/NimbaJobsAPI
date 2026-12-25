@@ -503,6 +503,23 @@ console.log('--- Nos formules : tarifs publics');
   sansNumeros ? ok++ : ko++; console.log(`${sansNumeros ? '✅' : '❌'} 3 formules, sans numéros de paiement`);
 }
 
+console.log('--- Lot 6.1 : notes internes et modèles de messages');
+{
+  const note = check('Entreprise -> ajouter une note interne', await call('POST', `/candidature/${candId}/notes`, { token: tEnt, body: { texte: 'Note de test e2e' } }), 201);
+  check('Étudiant -> notes internes refusées', await call('GET', `/candidature/${candId}/notes`, { token: tEtu }), 403);
+  const notes = check('Entreprise -> lire les notes', await call('GET', `/candidature/${candId}/notes`, { token: tEnt }), 200);
+  const trouvee = (notes.body?.notes ?? []).some((n) => n.id === note.body?.note?.id && n.modifiable === true);
+  trouvee ? ok++ : ko++; console.log(`${trouvee ? '✅' : '❌'} Note visible et modifiable par son auteur`);
+  const mesCand = JSON.stringify((await call('GET', '/candidature', { token: tEtu })).body ?? '');
+  !mesCand.includes('Note de test e2e') ? ok++ : ko++; console.log(`${!mesCand.includes('Note de test e2e') ? '✅' : '❌'} Note absente des candidatures de la personne candidate`);
+  if (note.body?.note?.id) check('Entreprise -> retirer sa note (15 min)', await call('DELETE', `/notes-candidature/${note.body.note.id}`, { token: tEnt }), 200);
+  const modele = check('Entreprise -> créer un modèle de message', await call('POST', '/entreprise/me/modeles-messages', { token: tEnt, body: {
+    nom: `Refus ${t}`, statut: 'refusee', texte: 'Bonjour {prenom}, merci pour « {offre} ».' } }), 201);
+  check('Modèle avec une variable inconnue -> refusé', await call('POST', '/entreprise/me/modeles-messages', { token: tEnt, body: {
+    nom: `Mauvais ${t}`, statut: 'refusee', texte: 'Bonjour {nom}' } }), 422);
+  if (modele.body?.modele?.id) check('Entreprise -> supprimer le modèle', await call('DELETE', `/entreprise/me/modeles-messages/${modele.body.modele.id}`, { token: tEnt }), 200);
+}
+
 console.log('--- Lot 3.2 : mise en avant « À la une »');
 {
   const corpsUne = { ...LIEU, titre: `Offre à la une ${t}`, description: 'Offre pour tester la mise en avant', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin };

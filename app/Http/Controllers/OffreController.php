@@ -152,7 +152,8 @@ public function index()
         'date_fin' => 'required|date|after_or_equal:date_debut',
         // Lot 2.1 : dernier jour pour postuler (facultatif, à défaut la date de début)
         'date_limite_candidature' => 'nullable|date|after_or_equal:today|before_or_equal:date_fin',
-
+        // Lot 6.1 : identité des candidats cachée jusqu'à l'entretien
+        'cv_anonyme' => 'sometimes|boolean',
     ], [...Offre::MESSAGES_LIEN, ...Offre::MESSAGES_REMUNERATION, ...self::MESSAGES_LIMITE]);
     // Lot 3 : bourse -> ni rémunération ni mode de travail ; couverture seulement pour une bourse
     $validatedData = Offre::preparerSelonType($validatedData, $validatedData['type'] ?? 'stage');
@@ -202,6 +203,7 @@ public function index()
         'domaine' => $validatedData['domaine'] ?? null,
         'niveau_requis' => $validatedData['niveau_requis'] ?? null,
         'experience' => $validatedData['experience'] ?? null,
+        'cv_anonyme' => $entreprise !== null && $request->boolean('cv_anonyme'),
     ]);
 
     if ($avecCredit) {
@@ -254,6 +256,8 @@ public function index()
         if (!$offre) {
             return response()->json(['message' => "Impossible de voir une offre qui ne vous appartient pas."], 404);
         }
+        // Lot 6.1 : le formulaire verrouille « CV anonyme » dès la première candidature
+        $offre->loadCount('candidatures');
 
         return response()->json($offre->rafraichirStatut(), 200);
     }
@@ -329,6 +333,7 @@ public function index()
                 'date_debut' => 'required|date',
                 'date_fin' => 'required|date|after_or_equal:date_debut',
                 'date_limite_candidature' => 'nullable|date|before_or_equal:date_fin',
+                'cv_anonyme' => 'sometimes|boolean',
                 // Offre d'organisme (sans entreprise) : nom et lien restent obligatoires
                 'lien_candidature' => Offre::regleLien(!$offre->entreprise_id),
                 ...(!$offre->entreprise_id ? ['organisme' => 'required|string|max:150'] : []),
@@ -337,6 +342,16 @@ public function index()
             $validatedData['lien_candidature'] ??= null;
             $validatedData['date_limite_candidature'] ??= null;
             $validatedData = Offre::preparerSelonType($validatedData, $type);
+
+            // Lot 6.1 : « CV anonyme » (offres d'entreprise). L'option ne se retire plus
+            // une fois des candidatures reçues : elles ont été lues sans le nom.
+            if (array_key_exists('cv_anonyme', $validatedData)) {
+                $validatedData['cv_anonyme'] = $offre->entreprise_id !== null && (bool) $validatedData['cv_anonyme'];
+                if ($offre->cv_anonyme && !$validatedData['cv_anonyme'] && $offre->candidatures()->exists()) {
+                    return response()->json(['message' => "Cette offre a déjà reçu des candidatures anonymes : l'option « CV anonyme » ne peut plus être retirée.",
+                        'errors' => ['cv_anonyme' => ["L'option ne peut plus être retirée."]]], 422);
+                }
+            }
 
             // Lot 3.1 : rouvrir une offre terminée compte comme une offre ouverte de plus
             $avecCredit = false;
@@ -395,13 +410,20 @@ public function index()
         }
 
         $candidatures = Candidature::with(['user:id,email', 'user.profile', 'stage:id,candidature_id,statut'])
+                                    ->withCount('notes') // lot 6.1 : notes internes de l'équipe
                                     ->where('offre_id', $offre->id)
                                     ->latest()
                                     ->get();
+        $candidatures->each->setRelation('offre', $offre); // lot 6.1 : CV anonyme
         Profile::masquerPourRecruteur($candidatures); // ni genre ni âge pour le recruteur
 
+        // « offre » reste le titre (format conservé) ; la relation n'est pas renvoyée
+        $candidatures->each(fn ($c) => $c->makeHidden('offre'));
         return response()->json([
             'offre' => $offre->titre,
+            'offre_id' => $offre->id,
+            'cv_anonyme' => (bool) $offre->cv_anonyme,
+            'type' => $offre->type,
             'candidatures' => $candidatures
         ]);
     }

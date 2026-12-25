@@ -209,6 +209,7 @@ class Offre extends Model
         'date_fin',
         'date_debut',
         'date_limite_candidature', // lot 2.1 : facultative, à défaut la date de début
+        'cv_anonyme', // lot 6.1 : identité cachée jusqu'à l'entretien
         // Lot A3.2 : petits boulots (user_id n'est jamais rempli depuis une requête)
         'categorie',
         'quartier',
@@ -229,6 +230,7 @@ class Offre extends Model
             'date_fin'   => 'date:Y-m-d',
             'date_limite_candidature' => 'date:Y-m-d',
             'cloturee_le' => 'datetime',
+            'cv_anonyme' => 'boolean',
             'a_la_une_jusqu_au' => 'datetime',
             'cloture_notifiee_le' => 'datetime',
             'salaire'    => 'decimal:2',
