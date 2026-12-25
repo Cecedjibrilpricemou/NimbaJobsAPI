@@ -98,6 +98,9 @@ Route::get('public/entreprises/{id}', [OffreController::class, 'entreprisePubliq
 // Point 5 : vérification publique d'une attestation de stage (code imprimé sur le PDF)
 Route::get('public/attestations/{code}', [\App\Http\Controllers\StageController::class, 'verifier'])
     ->where('code', '[A-Za-z0-9-]{12,16}')->middleware('throttle:30,1')->name('public.attestations');
+// Lot 7.2 : passeport de compétences public (jamais indexé)
+Route::get('public/passeport/{code}', [\App\Http\Controllers\PasseportController::class, 'publique'])
+    ->where('code', '[A-Za-z0-9]{10}')->middleware('throttle:60,1,passeport')->name('public.passeport');
 // Lot « Nos formules » : tarifs et avantages pour le site public (sans numéros de paiement)
 Route::get('public/tarifs', \App\Http\Controllers\TarifsController::class)->middleware('throttle:60,1,tarifs')->name('public.tarifs');
 // Inscription candidat : suggestions d'universités déjà saisies (saisie libre, toute l'Afrique)
@@ -213,6 +216,11 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         // Lot 7.1 : expériences vérifiées (masquer ou afficher, jamais modifier)
         Route::get('experiences-verifiees', [\App\Http\Controllers\ExperienceVerifieeController::class, 'index'])->name('etudiant.experiences');
         Route::put('experiences-verifiees/{id}', [\App\Http\Controllers\ExperienceVerifieeController::class, 'masquer'])->whereNumber('id')->name('etudiant.experiences.masquer');
+        // Lot 7.2 : passeport de compétences (page publique, QR, PDF A5)
+        Route::get('passeport', [\App\Http\Controllers\PasseportController::class, 'show'])->name('etudiant.passeport');
+        Route::put('passeport', [\App\Http\Controllers\PasseportController::class, 'update'])->middleware('throttle:60,60,passeport-reglages')->name('etudiant.passeport.modifier');
+        Route::post('passeport/nouveau-lien', [\App\Http\Controllers\PasseportController::class, 'nouveauLien'])->middleware('throttle:10,60,passeport-lien')->name('etudiant.passeport.lien');
+        Route::get('passeport/pdf', [\App\Http\Controllers\PasseportController::class, 'pdf'])->middleware('throttle:20,60,passeport-pdf')->name('etudiant.passeport.pdf');
         // Lot 6.2 : confirmer l'entretien ou proposer un autre créneau
         Route::put('candidature/{id}/entretien/reponse', [CandidatureController::class, 'repondreEntretien'])->whereNumber('id')
             ->middleware('throttle:20,60,entretien-reponse')->name('etudiant.entretien.reponse');
