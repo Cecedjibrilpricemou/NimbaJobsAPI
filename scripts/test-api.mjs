@@ -94,6 +94,10 @@ function dernierLien(email) {
   const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[LIEN-DOSSIER-DEV] ${email} :`));
   return lignes.at(-1)?.split(':').pop().trim();
 }
+function dernierLienInvitation(email) {
+  const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[LIEN-INVITATION-DEV] ${email} :`));
+  return lignes.at(-1)?.split(':').pop().trim();
+}
 function dernierCodeReinit(email) {
   const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[OTP-DEV] reinitialisation ${email} :`));
   return lignes.at(-1)?.split(':').pop().trim();
@@ -400,6 +404,32 @@ console.log('--- Lot 3.1 : base premium (3 offres gratuites, crédits, pass)');
   journalOk ? ok++ : ko++; console.log(`${journalOk ? '✅' : '❌'} Journal : validation inscrite`);
   const derniere = (await call('GET', '/entreprise/me/offres', { token: tEnt })).body?.find((o) => o.titre === corpsLim(4).titre)?.id;
   for (const id of [...idsLim, derniere].filter(Boolean)) await call('DELETE', `/offre/${id}`, { token: tEnt });
+}
+
+console.log('--- Lot 4.1 : membres et rôles');
+{
+  const emailMembre = `membre.${t}@test.gn`;
+  check('Étudiant -> inviter un membre refusé', await call('POST', '/entreprise/me/membres', { token: tEtu, body: { email: emailMembre, prenom: 'Awa', nom: 'Bah', role: 'recruteur' } }), 403);
+  check('Inviter un membre : email invalide refusé', await call('POST', '/entreprise/me/membres', { token: tEnt, body: { email: 'pas-un-email', prenom: 'Awa', nom: 'Bah', role: 'recruteur' } }), 422);
+  check('Inviter un membre (Recruteur)', await call('POST', '/entreprise/me/membres', { token: tEnt, body: { email: emailMembre, prenom: 'Awa', nom: 'Bah', role: 'recruteur' } }), 201);
+  const jeton = dernierLienInvitation(emailMembre);
+  const invit = check('Lien d\'invitation (sans connexion)', await call('GET', `/public/invitations/${jeton}`), 200);
+  invit.body?.libelle_role === 'Recruteur' ? ok++ : ko++; console.log(`${invit.body?.libelle_role === 'Recruteur' ? '✅' : '❌'} Invitation : rôle Recruteur`);
+  check('Accepter sans mot de passe -> refusé', await call('POST', `/public/invitations/${jeton}`, { body: { cgu: true } }), 422);
+  check('Accepter l\'invitation (mot de passe choisi)', await call('POST', `/public/invitations/${jeton}`, { body: { password: 'MotDePasse123', password_confirmation: 'MotDePasse123', cgu: true } }), 200);
+  check('Lien déjà utilisé -> plus valable', await call('GET', `/public/invitations/${jeton}`), 410);
+  const cxMembre = await connecter('Membre -> connexion', { email: emailMembre, password: 'MotDePasse123', espace: 'pro' });
+  const tMembre = cxMembre.body?.access_token;
+  cxMembre.body?.droits?.role === 'recruteur' ? ok++ : ko++; console.log(`${cxMembre.body?.droits?.role === 'recruteur' ? '✅' : '❌'} Connexion : droits du Recruteur`);
+  check('Membre -> voir les offres de l\'entreprise', await call('GET', '/entreprise/me/offres', { token: tMembre }), 200);
+  check('Recruteur -> abonnement refusé', await call('GET', '/entreprise/me/abonnement', { token: tMembre }), 403);
+  check('Recruteur -> page Membres refusée', await call('GET', '/entreprise/me/membres', { token: tMembre }), 403);
+  const liste = check('Propriétaire -> page Membres', await call('GET', '/entreprise/me/membres', { token: tEnt }), 200);
+  const idMembre = (liste.body?.membres ?? []).find((m) => m.email === emailMembre)?.id;
+  check('Retirer le membre', await call('POST', `/entreprise/me/membres/${idMembre}/retirer`, { token: tEnt }), 200);
+  const coupe = check('Membre retiré -> accès coupé tout de suite', await call('GET', '/entreprise/me/offres', { token: tMembre }), 403);
+  coupe.body?.acces_retire ? ok++ : ko++; console.log(`${coupe.body?.acces_retire ? '✅' : '❌'} Réponse « accès retiré »`);
+  check('Membre retiré -> connexion refusée', await call('POST', '/login', { body: { email: emailMembre, password: 'MotDePasse123', espace: 'pro' } }), 403);
 }
 
 console.log('--- Lot 3.2 : mise en avant « À la une »');

@@ -53,6 +53,12 @@ Route::middleware(['throttle:dossier-lien', 'dossier.jeton'])->prefix('public/do
     Route::delete('documents/{type}', [DossierEntrepriseController::class, 'supprimer'])->whereAlpha('type')->name('public.dossier.supprimer');
 });
 
+// Lot 4.1 : invitation d'un membre d'entreprise (lien reçu par email, sans connexion)
+Route::middleware('throttle:30,1')->prefix('public/invitations/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\MembreController::class, 'invitation'])->name('public.invitation.show');
+    Route::post('/', [\App\Http\Controllers\MembreController::class, 'accepter'])->middleware('throttle:10,1')->name('public.invitation.accepter');
+});
+
 // Connexion : 5 essais / minute par email+IP (limiteur "login", voir AppServiceProvider)
 Route::post('login', [AuthController::class, 'login'])
     ->middleware('throttle:login')
@@ -110,7 +116,7 @@ Route::get('nombre-entreprises', [UserController::class, 'nombreEntreprises'])->
  | 2. ROUTES AUTHENTIFIÉES (tout utilisateur connecté)
  * ====================================================================== */
 // compte.actif : une entreprise bloquée perd l'accès même avec une session ouverte (lot A2)
-Route::middleware(['auth:api', 'compte.actif'])->group(function () {
+Route::middleware(['auth:api', 'compte.actif', 'droits.membre'])->group(function () {
 
     // Session JWT
     Route::post('logout', [AuthController::class, 'logout'])->name('auth.logout');
@@ -271,6 +277,17 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         Route::get('entreprise/me/candidatures/en-retard', [OffreController::class, 'candidaturesEnRetard'])->name('entreprise.stats.en_retard');
         Route::get('entreprise/me/reactivite', [OffreController::class, 'maReactivite'])->name('entreprise.stats.reactivite');
 
+        // Lot 4.1 : membres et rôles (droits vérifiés par le middleware droits.membre)
+        Route::get('entreprise/me/droits', [\App\Http\Controllers\MembreController::class, 'droits'])->name('entreprise.droits');
+        Route::get('entreprise/me/membres', [\App\Http\Controllers\MembreController::class, 'index'])->name('membres.index');
+        Route::middleware('throttle:30,60')->group(function () {
+            Route::post('entreprise/me/membres', [\App\Http\Controllers\MembreController::class, 'inviter'])->name('membres.inviter');
+            Route::post('entreprise/me/membres/{id}/renvoyer', [\App\Http\Controllers\MembreController::class, 'renvoyer'])->whereNumber('id')->name('membres.renvoyer');
+        });
+        Route::put('entreprise/me/membres/{id}', [\App\Http\Controllers\MembreController::class, 'modifier'])->whereNumber('id')->name('membres.modifier');
+        Route::post('entreprise/me/membres/{id}/retirer', [\App\Http\Controllers\MembreController::class, 'retirer'])->whereNumber('id')->name('membres.retirer');
+        Route::put('entreprise/me/membres/{id}/lecture-seule', [\App\Http\Controllers\MembreController::class, 'lectureSeule'])->whereNumber('id')->name('membres.lecture_seule');
+
         // Lot 3.1 : « Mon abonnement » (pass, crédits, paiement Mobile Money vérifié par l'admin)
         Route::get('entreprise/me/abonnement', [\App\Http\Controllers\AbonnementController::class, 'show'])->name('entreprise.abonnement');
         // Lot 3.2 : mise en avant « À la une » (2 crédits, 7 jours, 3 places)
@@ -302,6 +319,8 @@ Route::middleware(['auth:api', 'compte.actif'])->group(function () {
         Route::post('admin/entreprises/{userId}/credits', [\App\Http\Controllers\AbonnementAdminController::class, 'offrirCredits'])->whereNumber('userId')->name('admin.abonnement.credits');
         Route::post('admin/abonnements/{id}/prolonger', [\App\Http\Controllers\AbonnementAdminController::class, 'prolonger'])->whereNumber('id')->name('admin.abonnements.prolonger');
         Route::post('admin/abonnements/{id}/arreter', [\App\Http\Controllers\AbonnementAdminController::class, 'arreter'])->whereNumber('id')->name('admin.abonnements.arreter');
+        Route::get('admin/entreprises/{userId}/membres', [\App\Http\Controllers\MembreController::class, 'adminListe'])->whereNumber('userId')->name('admin.membres');
+        Route::post('admin/membres/{id}/retirer', [\App\Http\Controllers\MembreController::class, 'adminRetirer'])->whereNumber('id')->name('admin.membres.retirer');
         Route::post('admin/offres/{id}/retirer-une', [\App\Http\Controllers\ALaUneController::class, 'retirer'])->whereNumber('id')->name('admin.offres.retirer_une');
 
         // Lot A3.1 : pièces d'identité des particuliers (petits boulots)

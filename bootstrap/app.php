@@ -29,7 +29,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin'=>AdminMiddleware::class,
             'adminentreprise'=>AdminEntrepriseMiddleware::class,
             'dossier.jeton'=>DossierParJeton::class,
-            'compte.actif'=>\App\Http\Middleware\CompteActif::class
+            'compte.actif'=>\App\Http\Middleware\CompteActif::class,
+            'droits.membre'=>\App\Http\Middleware\DroitsMembre::class
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

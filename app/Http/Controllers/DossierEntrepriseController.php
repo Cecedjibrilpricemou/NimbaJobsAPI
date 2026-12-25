@@ -25,7 +25,7 @@ class DossierEntrepriseController extends Controller
 
     private function entreprise(): Entreprise
     {
-        return request()->attributes->get('entreprise_dossier') ?? Auth::user()->entreprise()->firstOrFail();
+        return request()->attributes->get('entreprise_dossier') ?? Auth::user()->entreprise ?? abort(404);
     }
 
     /** Dossier complet : informations, pièces, pièces attendues, décision, historique. */
