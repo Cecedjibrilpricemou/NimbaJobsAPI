@@ -61,6 +61,13 @@ Artisan::command('candidatures:rappeler', function () {
 })->purpose('Rappelle aux entreprises les candidats qui attendent une réponse');
 \Illuminate\Support\Facades\Schedule::command('candidatures:rappeler')->dailyAt('09:00')->withoutOverlapping();
 
+// Lot 6.2 : rappel des entretiens la veille (candidat et entreprise), une seule fois
+Artisan::command('entretiens:rappeler', function () {
+    $n = \App\Services\Entretiens::rappeler();
+    $this->info("{$n} entretien(s) rappelé(s).");
+})->purpose('Rappelle les entretiens du lendemain aux candidats et aux entreprises');
+\Illuminate\Support\Facades\Schedule::command('entretiens:rappeler')->hourly()->withoutOverlapping();
+
 // Lot 3.1 : rappels de fin de pass (7 jours, 1 jour) et retour en Gratuit
 Artisan::command('abonnements:rappeler', function () {
     $n = \App\Services\Premium::envoyerRappels();

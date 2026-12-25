@@ -191,6 +191,8 @@ class Premium
             'export_historique' => $formule !== 'gratuit',
             'credits_par_mois' => $formule === 'gratuit' ? 0 : (int) ($p["credits_par_mois_{$formule}"] ?? 0),
             'roles_personnalises' => true,
+            // Lot 6.1 : modèles de messages (entretien, acceptation, refus)
+            'modeles_messages' => \App\Models\ModeleMessage::LIMITES[$formule],
         ];
         return [
             'formules' => array_map($avantages, ['gratuit', ...self::FORMULES]),

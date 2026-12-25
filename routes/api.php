@@ -166,6 +166,8 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
     // Téléchargement du CV (PDF) : étudiant auteur, entreprise de l'offre, admin
     Route::get('candidature/{id}/cv', [CandidatureController::class, 'telechargerCv'])->whereNumber('id')->name('candidatures.cv');
     Route::get('candidature/{id}/lettre', [CandidatureController::class, 'telechargerLettre'])->whereNumber('id')->name('candidatures.lettre');
+    // Lot 6.2 : invitation calendrier de l'entretien (candidat, entreprise de l'offre, admin)
+    Route::get('candidature/{id}/entretien.ics', [CandidatureController::class, 'entretienIcs'])->whereNumber('id')->name('candidatures.entretien_ics');
 
     // Lot Confiance : signaler une offre (une fois par personne)
     Route::post('offres/{id}/signaler', [\App\Http\Controllers\SignalementController::class, 'signaler'])
@@ -200,6 +202,9 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::get('recommandations', [\App\Http\Controllers\RecommandationController::class, 'index'])->name('recommandations');
         Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
         Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
+        // Lot 6.2 : confirmer l'entretien ou proposer un autre créneau
+        Route::put('candidature/{id}/entretien/reponse', [CandidatureController::class, 'repondreEntretien'])->whereNumber('id')
+            ->middleware('throttle:20,60,entretien-reponse')->name('etudiant.entretien.reponse');
         // Lot A3.3 : répondre à un petit boulot (court message, CV facultatif), se désister si retenu
         Route::post('petits-boulots/{id}/postuler', [\App\Http\Controllers\ReponsePetitBoulotController::class, 'postuler'])
             ->whereNumber('id')->middleware('throttle:30,60')->name('petits_boulots.postuler');
@@ -251,6 +256,19 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         // Lot A2 : revenir sur une acceptation (motif obligatoire, email au candidat, dossier clos)
         Route::post('candidature/{id}/annuler-acceptation', [CandidatureController::class, 'annulerAcceptation'])->whereNumber('id')->name('candidatures.annuler_acceptation');
         Route::get('offrescandidature/{id}', [OffreController::class, 'candidatoffre'])->whereNumber('id')->name('offres.candidatures');
+
+        // Lot 6.1 : notes internes de l'équipe (jamais visibles par la personne candidate)
+        Route::get('candidature/{id}/notes', [\App\Http\Controllers\NoteCandidatureController::class, 'index'])->whereNumber('id')->name('candidatures.notes');
+        Route::post('candidature/{id}/notes', [\App\Http\Controllers\NoteCandidatureController::class, 'store'])->whereNumber('id')
+            ->middleware('throttle:60,1,notes')->name('candidatures.notes.ajouter');
+        Route::put('notes-candidature/{note}', [\App\Http\Controllers\NoteCandidatureController::class, 'update'])->whereNumber('note')->name('candidatures.notes.modifier');
+        Route::delete('notes-candidature/{note}', [\App\Http\Controllers\NoteCandidatureController::class, 'destroy'])->whereNumber('note')->name('candidatures.notes.supprimer');
+        // Lot 6.1 : modèles de messages (entretien, acceptation, refus)
+        Route::get('entreprise/me/modeles-messages', [\App\Http\Controllers\ModeleMessageController::class, 'index'])->name('modeles.index');
+        Route::post('entreprise/me/modeles-messages', [\App\Http\Controllers\ModeleMessageController::class, 'store'])
+            ->middleware('throttle:30,1,modeles')->name('modeles.creer');
+        Route::put('entreprise/me/modeles-messages/{id}', [\App\Http\Controllers\ModeleMessageController::class, 'update'])->whereNumber('id')->name('modeles.modifier');
+        Route::delete('entreprise/me/modeles-messages/{id}', [\App\Http\Controllers\ModeleMessageController::class, 'destroy'])->whereNumber('id')->name('modeles.supprimer');
     });
 
     // KYC — "Mon dossier" : accessible AVANT la validation (informations, pièces, soumission)

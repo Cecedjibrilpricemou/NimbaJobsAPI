@@ -21,7 +21,7 @@ class TarifsPublicsTest extends TestCase
 
         $r = $this->getJson('/api/public/tarifs')->assertOk();
         $r->assertJsonPath('formules.0', ['formule' => 'gratuit', 'offres_ouvertes' => 3, 'membres' => 1, 'historique_jours' => 90,
-            'export_historique' => false, 'credits_par_mois' => 0, 'roles_personnalises' => true]);
+            'export_historique' => false, 'credits_par_mois' => 0, 'roles_personnalises' => true, 'modeles_messages' => 3]);
         $r->assertJsonPath('formules.1.formule', 'pro')->assertJsonPath('formules.1.offres_ouvertes', null)
             ->assertJsonPath('formules.1.membres', 5)->assertJsonPath('formules.1.credits_par_mois', 2)
             ->assertJsonPath('formules.2.membres', 20);

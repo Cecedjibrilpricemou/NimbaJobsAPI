@@ -60,13 +60,17 @@ class Candidature extends Model
         'annulee_par', // lot A3.3 : publieur | candidat
         'repondue_le',  // lot 2.1 : première vraie réponse (remplie automatiquement)
         'reponse_auto', // lot 2.1 : réponse automatique de la plateforme (statut « cloturee »)
+        // Lot 6.2 : mode et durée de l'entretien, réponse de la personne candidate
+        'mode_entretien', 'lien_entretien', 'duree_entretien',
+        'entretien_reponse', 'entretien_reponse_le', 'entretien_reponse_message',
     ];
 
     protected function casts(): array
     {
         return ['date_entretien' => 'datetime', 'vue_le' => 'datetime', 'annulee_le' => 'datetime',
                 'retenue_le' => 'datetime', 'terminee_le' => 'datetime', 'repondue_le' => 'datetime',
-                'reponse_auto' => 'boolean'];
+                'reponse_auto' => 'boolean',
+                'duree_entretien' => 'integer', 'entretien_reponse_le' => 'datetime', 'entretien_rappel_le' => 'datetime'];
     }
 
     /**
@@ -127,6 +131,22 @@ class Candidature extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Lot 6.1 : nom montré à l'entreprise (« Candidature n°12 » si le CV est anonyme) */
+    public function nomPourEntreprise(): string
+    {
+        if (\App\Services\Anonymat::estAnonyme($this)) {
+            return \App\Services\Anonymat::libelle($this);
+        }
+        $profil = $this->user?->profile;
+        return trim(($profil->prenom ?? '') . ' ' . ($profil->nom ?? '')) ?: ($this->user?->email ?? 'Candidat');
+    }
+
+    /** Lot 6.1 : notes internes de l'équipe */
+    public function notes(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(NoteCandidature::class);
     }
 
     /**

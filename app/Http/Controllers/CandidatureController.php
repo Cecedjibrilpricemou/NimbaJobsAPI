@@ -38,6 +38,15 @@ class CandidatureController extends Controller
      *   - étudiant   : uniquement SA candidature
      *   - entreprise : uniquement les candidatures à SES offres
      */
+    /** Lot 6.1 : CV anonyme, fichiers cachés à l'entreprise tant qu'aucun entretien n'est programmé */
+    private function refusAnonyme(Candidature $candidature)
+    {
+        if (Auth::user()->role === 'entreprise' && \App\Services\Anonymat::estAnonyme($candidature)) {
+            return response()->json(['message' => 'CV anonyme : le CV et la lettre seront visibles quand un entretien sera programmé.'], 403);
+        }
+        return null;
+    }
+
     private function peutGerer($user, Candidature $candidature): bool
     {
         return match ($user->role) {
@@ -115,7 +124,7 @@ class CandidatureController extends Controller
 
             // On joint le profil du candidat (nom, filière...) pour que
             // l'entreprise sache QUI a postulé, pas seulement un email.
-            $candidatures = Candidature::with(['user:id,email', 'user.profile', 'offre:id,titre,entreprise_id'])
+            $candidatures = Candidature::with(['user:id,email', 'user.profile', 'offre:id,titre,entreprise_id,cv_anonyme'])
                 // Lot A3.3 : les réponses aux petits boulots se gèrent sur la page « Petits boulots »
                 ->whereHas('offre', fn ($q) => $q->where('entreprise_id', $user->entreprise->id)
                     ->where('type', '!=', Offre::TYPE_PETIT_BOULOT))
@@ -388,6 +397,10 @@ class CandidatureController extends Controller
         }
         if ($refus = $this->refusPetitBoulot($candidature)) return $refus;
 
+        // Lot 6.2 : sans mode précisé (ancien écran), l'entretien est « sur place »
+        if ($request->input('status') === Candidature::STATUS_ENTRETIEN && !$request->filled('mode_entretien')) {
+            $request->merge(['mode_entretien' => \App\Services\Entretiens::SUR_PLACE]);
+        }
         $validated = $request->validate([
             'status'         => ['required', Rule::in([
                 Candidature::STATUS_VUE, Candidature::STATUS_ENTRETIEN,
@@ -395,14 +408,30 @@ class CandidatureController extends Controller
             ])],
             'message'        => 'nullable|string|max:2000',
             'date_entretien' => 'required_if:status,entretien|nullable|date|after:now',
-            'lieu_entretien' => 'required_if:status,entretien|nullable|string|max:255',
+            // Lot 6.2 : sur place (adresse), par téléphone (numéro) ou en ligne (lien https)
+            'mode_entretien' => ['exclude_unless:status,entretien', 'required', Rule::in(\App\Services\Entretiens::MODES)],
+            'lieu_entretien' => ['exclude_unless:status,entretien', 'exclude_if:mode_entretien,lien', 'required', 'string', 'max:255'],
+            'lien_entretien' => ['exclude_unless:status,entretien', 'exclude_unless:mode_entretien,lien', 'required', 'string', 'max:500', 'url:https'],
+            'duree_entretien' => ['exclude_unless:status,entretien', 'nullable', 'integer', Rule::in(\App\Services\Entretiens::DUREES)],
         ], [
             'date_entretien.required_if' => "Indiquez la date et l'heure de l'entretien.",
             'date_entretien.after'       => "La date de l'entretien doit être dans le futur.",
-            'lieu_entretien.required_if' => "Indiquez le lieu de l'entretien (adresse, lien visio ou téléphone).",
+            'lieu_entretien.required'    => $request->input('mode_entretien') === \App\Services\Entretiens::TELEPHONE
+                ? "Indiquez le numéro de téléphone de l'entretien." : "Indiquez l'adresse de l'entretien.",
+            'lien_entretien.required'    => 'Indiquez le lien de la réunion en ligne.',
+            'lien_entretien.url'         => 'Le lien doit être une adresse complète qui commence par https://',
+            'duree_entretien.in'         => "La durée de l'entretien est de 30, 45 ou 60 minutes.",
         ]);
+        if (($validated['mode_entretien'] ?? null) === \App\Services\Entretiens::TELEPHONE
+            && !preg_match(\App\Services\Entretiens::MOTIF_TELEPHONE, trim((string) $validated['lieu_entretien']))) {
+            return response()->json(['message' => 'Le numéro de téléphone n\'est pas valide.',
+                'errors' => ['lieu_entretien' => ['Le numéro de téléphone n\'est pas valide.']]], 422);
+        }
 
         $nouveau = $validated['status'];
+        $ancien = $candidature->status;
+        $ancienneDate = $candidature->date_entretien?->toIso8601String();
+        $ancienEntretien = [$candidature->mode_entretien, $candidature->lieu_entretien, $candidature->lien_entretien, $candidature->duree_entretien];
 
         // Lot A2 : une acceptation ne se retire que par « Annuler l'acceptation » (motif obligatoire),
         // et une acceptation annulée est définitive
@@ -441,8 +470,21 @@ class CandidatureController extends Controller
             $donnees['message_entreprise'] = $validated['message'];
         }
         if ($nouveau === Candidature::STATUS_ENTRETIEN) {
+            $mode = $validated['mode_entretien'];
             $donnees['date_entretien'] = $validated['date_entretien'];
-            $donnees['lieu_entretien'] = $validated['lieu_entretien'];
+            $donnees['mode_entretien'] = $mode;
+            $donnees['lieu_entretien'] = $mode === \App\Services\Entretiens::LIEN ? null : trim($validated['lieu_entretien']);
+            $donnees['lien_entretien'] = $mode === \App\Services\Entretiens::LIEN ? trim($validated['lien_entretien']) : null;
+            $donnees['duree_entretien'] = (int) ($validated['duree_entretien'] ?? \App\Services\Entretiens::DUREE_PAR_DEFAUT);
+            // Lot 6.2 : entretien déplacé ou changé -> la personne candidate confirme de nouveau
+            $change = $ancien !== Candidature::STATUS_ENTRETIEN
+                || $candidature->date_entretien?->toIso8601String() !== \Carbon\Carbon::parse($donnees['date_entretien'])->toIso8601String()
+                || $candidature->mode_entretien !== $mode || $candidature->lieu_entretien !== $donnees['lieu_entretien']
+                || $candidature->lien_entretien !== $donnees['lien_entretien'] || (int) $candidature->duree_entretien !== $donnees['duree_entretien'];
+            if ($change) {
+                $donnees += ['entretien_reponse' => null, 'entretien_reponse_le' => null, 'entretien_reponse_message' => null];
+                $candidature->forceFill(['entretien_rappel_le' => null]);
+            }
         }
 
         $candidature->update($donnees);
@@ -453,6 +495,14 @@ class CandidatureController extends Controller
             $stage = \App\Services\DossierStage::ouvrir($candidature);
         } elseif ($nouveau === Candidature::STATUS_REFUSEE) {
             \App\Services\DossierStage::annulerSiRefus($candidature);
+        }
+
+        // Lot 6.1 : la personne candidate est prévenue par email (avec le message de l'entreprise)
+        $candidature->refresh();
+        $entretienChange = $nouveau === Candidature::STATUS_ENTRETIEN && ($candidature->date_entretien?->toIso8601String() !== $ancienneDate
+            || [$candidature->mode_entretien, $candidature->lieu_entretien, $candidature->lien_entretien, $candidature->duree_entretien] !== $ancienEntretien);
+        if ($nouveau !== $ancien || $entretienChange) {
+            $this->prevenirCandidat($candidature, $nouveau === Candidature::STATUS_ENTRETIEN && $ancien === Candidature::STATUS_ENTRETIEN, $stage !== null);
         }
 
         $messages = [
@@ -466,6 +516,63 @@ class CandidatureController extends Controller
             'candidature' => $candidature->fresh(),
             'stage_id' => $stage?->id,
         ], 200);
+    }
+
+    /**
+     * Lot 6.1 : email à la personne candidate quand sa candidature avance
+     * (entretien programmé ou déplacé, refus, acceptation sans dossier ;
+     * l'ouverture d'un dossier envoie déjà son propre email).
+     */
+    private function prevenirCandidat(Candidature $candidature, bool $deplace, bool $dossierOuvert): void
+    {
+        $candidat = $candidature->user()->with('profile')->first();
+        $offre = $candidature->offre;
+        if (!$candidat?->email || !$offre) {
+            return;
+        }
+        $recruteur = $offre->nomRecruteur();
+        $message = trim((string) $candidature->message_entreprise) ?: null;
+        [$objet, $titre, $lignes] = match ($candidature->status) {
+            Candidature::STATUS_ENTRETIEN => [
+                ($deplace ? 'Entretien déplacé' : 'Entretien programmé') . " : « {$offre->titre} »",
+                $deplace ? 'Votre entretien a changé' : 'Vous êtes invité(e) à un entretien',
+                [
+                    "{$recruteur} " . ($deplace ? 'a modifié votre entretien' : 'vous propose un entretien') . " pour « {$offre->titre} ».",
+                    // Lot 6.2 : date, durée, lieu / téléphone / lien, et invitation calendrier jointe
+                    ...\App\Services\Entretiens::lignesInvitation($candidature),
+                ],
+            ],
+            Candidature::STATUS_REFUSEE => [
+                "Réponse à votre candidature « {$offre->titre} »",
+                'Votre candidature n\'est pas retenue',
+                ["{$recruteur} n'a pas retenu votre candidature pour « {$offre->titre} ».", 'Merci pour votre intérêt. D\'autres offres vous attendent sur la plateforme.'],
+            ],
+            Candidature::STATUS_ACCEPTEE => $dossierOuvert ? [null, null, []] : [
+                "Candidature acceptée : « {$offre->titre} »",
+                'Votre candidature est acceptée',
+                ["{$recruteur} a accepté votre candidature pour « {$offre->titre} »."],
+            ],
+            default => [null, null, []],
+        };
+        if (!$objet) {
+            return;
+        }
+        try {
+            Mail::to($candidat->email)->send(new EmailSimple(
+                $objet,
+                $candidat->profile?->prenom ? "Bonjour {$candidat->profile->prenom}" : 'Bonjour',
+                $titre,
+                $lignes,
+                ParametresSite::tous()['nom_plateforme'] ?? config('app.name'),
+                'Candidature',
+                'Voir mes candidatures',
+                config('app.front_url') . '/dashboardetudiant/candidature',
+                $message ? "Message de {$recruteur} : {$message}" : null,
+                $candidature->status === Candidature::STATUS_ENTRETIEN ? \App\Services\Entretiens::ics($candidature) : null,
+            ));
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**
@@ -559,6 +666,64 @@ class CandidatureController extends Controller
     }
 
     /**
+     * Lot 6.2 : fichier calendrier (.ics) de l'entretien, pour la personne
+     * candidate, l'entreprise de l'offre ou l'admin.
+     */
+    public function entretienIcs($id)
+    {
+        $candidature = Candidature::with('offre')->find($id);
+        if (!$candidature || !$this->peutGerer(Auth::user(), $candidature)) {
+            return response()->json(['message' => 'Candidature introuvable.'], 404);
+        }
+        if ($candidature->status !== Candidature::STATUS_ENTRETIEN || !$candidature->date_entretien) {
+            return response()->json(['message' => "Aucun entretien programmé pour cette candidature."], 404);
+        }
+        return response(\App\Services\Entretiens::ics($candidature), 200, [
+            'Content-Type' => 'text/calendar; charset=utf-8',
+            'Content-Disposition' => "attachment; filename=\"entretien-{$candidature->id}.ics\"",
+        ]);
+    }
+
+    /**
+     * Lot 6.2 : la personne candidate confirme sa présence à l'entretien
+     * ou propose un autre créneau (message obligatoire). L'entreprise est prévenue.
+     */
+    public function repondreEntretien(Request $request, $id)
+    {
+        $candidature = Candidature::with(['offre.entreprise.user', 'user.profile'])->find($id);
+        if (!$candidature || (int) $candidature->user_id !== (int) Auth::id()) {
+            return response()->json(['message' => 'Candidature introuvable.'], 404);
+        }
+        if ($candidature->status !== Candidature::STATUS_ENTRETIEN || !$candidature->date_entretien || $candidature->date_entretien->lte(now())) {
+            return response()->json(['message' => "Il n'y a pas d'entretien à venir pour cette candidature."], 422);
+        }
+        $v = $request->validate([
+            'reponse' => ['required', Rule::in([\App\Services\Entretiens::CONFIRME, \App\Services\Entretiens::AUTRE_CRENEAU])],
+            'message' => 'exclude_unless:reponse,autre_creneau|required|string|min:5|max:1000',
+        ], [
+            'message.required' => 'Indiquez vos disponibilités (jours et heures).',
+            'message.min' => 'Indiquez vos disponibilités (jours et heures).',
+        ]);
+        $candidature->update([
+            'entretien_reponse' => $v['reponse'],
+            'entretien_reponse_le' => now(),
+            'entretien_reponse_message' => isset($v['message']) ? trim($v['message']) : null,
+        ]);
+        \App\Services\Entretiens::prevenirEntreprise($candidature);
+        \App\Services\Historique::noter($candidature->offre?->entreprise,
+            $v['reponse'] === \App\Services\Entretiens::CONFIRME ? 'entretien_confirme' : 'entretien_autre_creneau',
+            $candidature->nomPourEntreprise() . ($candidature->offre?->titre ? " — {$candidature->offre->titre}" : ''),
+            ['date_entretien' => $candidature->date_entretien->format('Y-m-d H:i')], null, true);
+
+        return response()->json([
+            'message' => $v['reponse'] === \App\Services\Entretiens::CONFIRME
+                ? "Présence confirmée. L'entreprise est prévenue."
+                : "Votre demande est envoyée. L'entreprise vous proposera une nouvelle date.",
+            'candidature' => $candidature->only(['id', 'status', 'entretien_reponse', 'entretien_reponse_le', 'entretien_reponse_message']),
+        ]);
+    }
+
+    /**
      * Télécharger le CV PDF d'une candidature.
      * Même règle d'accès que le reste : l'étudiant auteur, l'entreprise de
      * l'offre, l'admin. Le fichier n'est jamais servi par une URL publique.
@@ -576,6 +741,7 @@ class CandidatureController extends Controller
         if (!$publieur && !$this->peutGerer(Auth::user(), $candidature)) {
             return response()->json(['message' => 'Accès refusé à ce CV.'], 403);
         }
+        if ($refus = $this->refusAnonyme($candidature)) return $refus;
         if (!$candidature->cv_est_fichier || !Storage::disk(self::DISQUE_CV)->exists($candidature->cv)) {
             return response()->json(['message' => "Aucun fichier CV pour cette candidature."], 404);
         }
@@ -603,6 +769,7 @@ class CandidatureController extends Controller
         if (!$this->peutGerer(Auth::user(), $candidature)) {
             return response()->json(['message' => 'Accès refusé à cette lettre.'], 403);
         }
+        if ($refus = $this->refusAnonyme($candidature)) return $refus;
         $chemin = $candidature->getAttributes()['lettre_fichier'] ?? null;
         if (!$chemin || !Storage::disk(self::DISQUE_CV)->exists($chemin)) {
             return response()->json(['message' => 'Aucune lettre jointe à cette candidature.'], 404);

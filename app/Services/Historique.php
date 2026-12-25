@@ -72,6 +72,16 @@ class Historique
         'role_cree' => ['equipe', 'Rôle créé'],
         'role_modifie' => ['equipe', 'Rôle modifié'],
         'role_supprime' => ['equipe', 'Rôle supprimé'],
+        // Lot 6.1 : notes internes et modèles de messages (le texte n'est pas copié ici)
+        'note_ajoutee' => ['candidatures', 'Note interne ajoutée'],
+        // Lot 6.2 : réponse de la personne candidate à l'entretien (auteur : la plateforme)
+        'entretien_confirme' => ['candidatures', 'Entretien confirmé par la personne candidate'],
+        'entretien_autre_creneau' => ['candidatures', 'Autre créneau demandé par la personne candidate'],
+        'note_modifiee' => ['candidatures', 'Note interne modifiée'],
+        'note_supprimee' => ['candidatures', 'Note interne retirée'],
+        'modele_cree' => ['candidatures', 'Modèle de message créé'],
+        'modele_modifie' => ['candidatures', 'Modèle de message modifié'],
+        'modele_supprime' => ['candidatures', 'Modèle de message supprimé'],
         'demande_pass' => ['abonnement', 'Demande de paiement créée'],
         'paiement_declare' => ['abonnement', 'Paiement déclaré'],
         'demande_annulee' => ['abonnement', 'Demande de paiement annulée'],
@@ -87,13 +97,14 @@ class Historique
      * Ajoute une ligne. Ne bloque jamais l'action de l'utilisateur : une
      * erreur d'écriture est signalée (report) sans interrompre la requête.
      */
-    public static function noter(?Entreprise $entreprise, string $action, ?string $objet = null, array $details = [], ?User $auteur = null): void
+    /** $parPlateforme : action venue d'une personne extérieure (la personne candidate), notée au nom de la plateforme */
+    public static function noter(?Entreprise $entreprise, string $action, ?string $objet = null, array $details = [], ?User $auteur = null, bool $parPlateforme = false): void
     {
         if (!$entreprise || !isset(self::ACTIONS[$action])) {
             return;
         }
         try {
-            $auteur ??= Auth::user();
+            $auteur = $parPlateforme ? null : ($auteur ?? Auth::user());
             $personne = self::personne($entreprise, $auteur);
             DB::transaction(function () use ($entreprise, $action, $objet, $details, $personne) {
                 // Une seule écriture à la fois par entreprise : la chaîne reste dans l'ordre

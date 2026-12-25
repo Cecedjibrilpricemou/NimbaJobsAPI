@@ -186,8 +186,7 @@ class EnregistrerHistorique
 
     private function objetCandidature(?Candidature $c, ?Offre $offre = null): string
     {
-        $profil = $c?->user?->profile;
-        $nom = trim(($profil->prenom ?? '') . ' ' . ($profil->nom ?? '')) ?: ($c?->user?->email ?? 'Candidat');
+        $nom = $c?->nomPourEntreprise() ?? 'Candidat';
         $titre = ($offre ?? $c?->offre)?->titre;
         return $titre ? "{$nom} — {$titre}" : $nom;
     }
