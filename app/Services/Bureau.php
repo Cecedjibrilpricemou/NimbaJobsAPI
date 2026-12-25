@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\BureauDocumentVersion;
 use App\Models\BureauDossier;
 use App\Models\Entreprise;
 use App\Models\Membre;
@@ -36,6 +37,40 @@ class Bureau
         }
         return "Avec l'offre Gratuite, vous pouvez avoir {$limite} dossiers en cours en même temps. "
             . 'Terminez ou archivez un dossier, ou prenez un pass pour en avoir autant que vous voulez.';
+    }
+
+    /** Lot 8.2 : espace de stockage des documents (octets) selon la formule */
+    public const STOCKAGE = [
+        'gratuit' => 200 * 1024 * 1024,
+        'pro' => 2 * 1024 * 1024 * 1024,
+        'entreprise' => 10 * 1024 * 1024 * 1024,
+    ];
+
+    public static function stockageLimite(Entreprise $entreprise): int
+    {
+        return self::STOCKAGE[Premium::formule($entreprise)] ?? self::STOCKAGE['gratuit'];
+    }
+
+    /** Espace utilisé : toutes les versions, corbeille comprise */
+    public static function stockageUtilise(Entreprise $entreprise): int
+    {
+        return (int) BureauDocumentVersion::where('entreprise_id', $entreprise->id)->sum('taille');
+    }
+
+    public static function stockage(Entreprise $entreprise): array
+    {
+        return ['utilise' => self::stockageUtilise($entreprise), 'limite' => self::stockageLimite($entreprise)];
+    }
+
+    /** Message si un fichier de cette taille ne rentre plus, sinon null */
+    public static function refusStockage(Entreprise $entreprise, int $taille): ?string
+    {
+        if (self::stockageUtilise($entreprise) + $taille <= self::stockageLimite($entreprise)) {
+            return null;
+        }
+        return Premium::formule($entreprise) === 'entreprise'
+            ? 'L\'espace de stockage est plein. Videz la corbeille pour libérer de la place.'
+            : 'L\'espace de stockage est plein. Videz la corbeille, ou prenez un pass pour avoir plus d\'espace.';
     }
 
     /** Personnes qui peuvent être responsables : le propriétaire et les membres actifs */

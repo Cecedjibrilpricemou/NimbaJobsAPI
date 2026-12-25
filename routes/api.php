@@ -53,6 +53,12 @@ Route::middleware(['throttle:dossier-lien', 'dossier.jeton'])->prefix('public/do
     Route::delete('documents/{type}', [DossierEntrepriseController::class, 'supprimer'])->whereAlpha('type')->name('public.dossier.supprimer');
 });
 
+// Lot 8.2 : dépôt de documents par le client d'une entreprise (lien reçu, sans compte)
+Route::prefix('public/depot/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\DepotClientController::class, 'show'])->middleware('throttle:30,1,depot')->name('public.depot.show');
+    Route::post('/', [\App\Http\Controllers\DepotClientController::class, 'deposer'])->middleware('throttle:20,10,depot-envoi')->name('public.depot.deposer');
+});
+
 // Lot 4.1 : invitation d'un membre d'entreprise (lien reçu par email, sans connexion)
 // Compteurs à part (préfixe) : sinon ils s'ajoutent à ceux des autres routes publiques de la même adresse IP
 Route::middleware('throttle:30,1,invitation')->prefix('public/invitations/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->group(function () {
@@ -339,7 +345,18 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
                 Route::delete('clients/{id}', [\App\Http\Controllers\BureauClientController::class, 'destroy'])->whereNumber('id')->name('bureau.clients.supprimer');
                 Route::post('dossiers', [\App\Http\Controllers\BureauDossierController::class, 'store'])->name('bureau.dossiers.creer');
                 Route::put('dossiers/{id}', [\App\Http\Controllers\BureauDossierController::class, 'update'])->whereNumber('id')->name('bureau.dossiers.modifier');
+                // Lot 8.2 : documents, corbeille, lien de dépôt client
+                Route::put('documents/{id}/corbeille', [\App\Http\Controllers\BureauDocumentController::class, 'mettreALaCorbeille'])->whereNumber('id')->name('bureau.documents.corbeille');
+                Route::put('documents/{id}/restaurer', [\App\Http\Controllers\BureauDocumentController::class, 'restaurer'])->whereNumber('id')->name('bureau.documents.restaurer');
+                Route::delete('documents/{id}', [\App\Http\Controllers\BureauDocumentController::class, 'destroy'])->whereNumber('id')->name('bureau.documents.supprimer');
+                Route::post('dossiers/{id}/lien-depot', [\App\Http\Controllers\BureauDocumentController::class, 'creerLien'])->whereNumber('id')->name('bureau.liens.creer');
+                Route::delete('dossiers/{id}/lien-depot', [\App\Http\Controllers\BureauDocumentController::class, 'desactiverLien'])->whereNumber('id')->name('bureau.liens.desactiver');
             });
+            // Lot 8.2 : envoi de fichiers (10 Mo au plus chacun), compteur à part
+            Route::post('dossiers/{id}/documents', [\App\Http\Controllers\BureauDocumentController::class, 'store'])->whereNumber('id')->middleware('throttle:120,60,bureau-fichiers')->name('bureau.documents.ajouter');
+            Route::get('dossiers/{id}/documents', [\App\Http\Controllers\BureauDocumentController::class, 'index'])->whereNumber('id')->name('bureau.documents');
+            Route::get('documents/{id}/telecharger', [\App\Http\Controllers\BureauDocumentController::class, 'telecharger'])->whereNumber('id')->middleware('throttle:300,60,bureau-telecharger')->name('bureau.documents.telecharger');
+            Route::get('corbeille', [\App\Http\Controllers\BureauDocumentController::class, 'corbeille'])->name('bureau.corbeille');
         });
         // Lot 5.1 : historique d'activité (lecture seule)
         Route::get('entreprise/me/historique', [\App\Http\Controllers\HistoriqueController::class, 'index'])->name('historique.index');
