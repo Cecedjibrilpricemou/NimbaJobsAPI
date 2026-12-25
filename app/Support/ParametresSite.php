@@ -19,6 +19,9 @@ class ParametresSite
 {
     private const CLE_CACHE = 'parametres_site';
 
+    /** Clés oui/non : enregistrées « 1 » ou « 0 », rendues en booléen */
+    private const BOOLEENS = ['impact_public'];
+
     public const DEFAUTS = [
         // ----- Identité -----
         'nom_plateforme'     => ['Nimba Jobs', 'required|string|max:60'],
@@ -53,6 +56,8 @@ class ParametresSite
         // Lot 11.2 : formule candidat Plus (null = pas en vente)
         'prix_plus_3'         => [null, 'nullable|integer|min:0|max:1000000000'],
         'prix_plus_12'        => [null, 'nullable|integer|min:0|max:1000000000'],
+        // Lot 12 : rapport d'impact public (page /impact), désactivé tant que l'admin ne l'a pas publié
+        'impact_public'       => [false, 'boolean'],
         'packs_credits'       => [[], 'present|array|max:6'], // [{credits, prix}]
         'credits_par_mois_pro'        => [2, 'required|integer|min:0|max:100'], // inclus dans le pass
         'credits_par_mois_entreprise' => [6, 'required|integer|min:0|max:100'],
@@ -111,6 +116,9 @@ class ParametresSite
                     $valeurs[$p->cle] = self::estListe($p->cle) ? json_decode($p->valeur, true) : $p->valeur;
                 }
             }
+            foreach (self::BOOLEENS as $cle) {
+                $valeurs[$cle] = filter_var($valeurs[$cle], FILTER_VALIDATE_BOOLEAN);
+            }
 
             return $valeurs;
         });
@@ -125,7 +133,8 @@ class ParametresSite
             }
             Parametre::updateOrCreate(
                 ['cle' => $cle],
-                ['valeur' => self::estListe($cle) ? json_encode(array_values($valeur), JSON_UNESCAPED_UNICODE) : $valeur]
+                ['valeur' => self::estListe($cle) ? json_encode(array_values($valeur), JSON_UNESCAPED_UNICODE)
+                    : (in_array($cle, self::BOOLEENS, true) ? (filter_var($valeur, FILTER_VALIDATE_BOOLEAN) ? '1' : '0') : $valeur)]
             );
         }
         Cache::forget(self::CLE_CACHE);
