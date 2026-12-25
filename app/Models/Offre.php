@@ -291,6 +291,12 @@ class Offre extends Model
     /** Relations à charger pour afficher auteurPublic() sans requête en plus */
     public const AVEC_AUTEUR = ['auteur:id,bloque_le', 'auteur.profile:id,user_id,prenom,nom,ville'];
 
+    /** Lot 11.1 : vues de la page publique, un compteur par jour */
+    public function vues(): HasMany
+    {
+        return $this->hasMany(OffreVue::class);
+    }
+
     public function candidatures(): HasMany
     {
         return $this->hasMany(Candidature::class);
