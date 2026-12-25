@@ -43,6 +43,18 @@ class Entreprise extends Model
         ];
     }
 
+    /** Lot 3.1 : pass Pro ou Entreprise */
+    public function abonnements()
+    {
+        return $this->hasMany(Abonnement::class);
+    }
+
+    /** Lot 3.1 : crédits (achetés, offerts ou inclus dans un pass) */
+    public function lotsCredits()
+    {
+        return $this->hasMany(LotCredit::class);
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);

@@ -61,6 +61,13 @@ Artisan::command('candidatures:rappeler', function () {
 })->purpose('Rappelle aux entreprises les candidats qui attendent une réponse');
 \Illuminate\Support\Facades\Schedule::command('candidatures:rappeler')->dailyAt('09:00')->withoutOverlapping();
 
+// Lot 3.1 : rappels de fin de pass (7 jours, 1 jour) et retour en Gratuit
+Artisan::command('abonnements:rappeler', function () {
+    $n = \App\Services\Premium::envoyerRappels();
+    $this->info("{$n} email(s) de fin de pass envoyé(s).");
+})->purpose('Prévient les entreprises dont le pass se termine');
+\Illuminate\Support\Facades\Schedule::command('abonnements:rappeler')->dailyAt('08:00')->withoutOverlapping();
+
 // Alertes email : nouvelles offres correspondant au profil, une fois par jour
 Artisan::command('alertes:envoyer', function () {
     $n = \App\Services\AlertesOffres::envoyer();
