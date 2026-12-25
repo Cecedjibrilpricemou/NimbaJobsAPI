@@ -35,7 +35,7 @@ class DroitsMembre
         'membres.index' => 'membres', 'membres.inviter' => 'membres', 'membres.renvoyer' => 'membres', 'membres.modifier' => 'membres',
         'membres.retirer' => 'membres', 'membres.lecture_seule' => 'membres',
         'roles.creer' => 'membres', 'roles.modifier' => 'membres', 'roles.supprimer' => 'membres',
-        'historique.index' => 'historique',
+        'historique.index' => 'historique', 'historique.export' => 'historique',
         'entreprise.abonnement' => 'abonnement', 'entreprise.demandes.store' => 'abonnement', 'entreprise.demandes.paiement' => 'abonnement',
         'entreprise.demandes.annuler' => 'abonnement',
     ];

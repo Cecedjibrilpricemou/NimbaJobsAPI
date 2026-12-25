@@ -290,6 +290,7 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::put('entreprise/me/membres/{id}/lecture-seule', [\App\Http\Controllers\MembreController::class, 'lectureSeule'])->whereNumber('id')->name('membres.lecture_seule');
         // Lot 5.1 : historique d'activité (lecture seule)
         Route::get('entreprise/me/historique', [\App\Http\Controllers\HistoriqueController::class, 'index'])->name('historique.index');
+        Route::get('entreprise/me/historique/export', [\App\Http\Controllers\HistoriqueController::class, 'exporter'])->middleware('throttle:20,60,historique-export')->name('historique.export');
         // Lot 4.2 : rôles personnalisés
         Route::post('entreprise/me/roles', [\App\Http\Controllers\MembreController::class, 'creerRole'])->middleware('throttle:30,60,roles')->name('roles.creer');
         Route::put('entreprise/me/roles/{id}', [\App\Http\Controllers\MembreController::class, 'modifierRole'])->whereNumber('id')->name('roles.modifier');
@@ -326,6 +327,9 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::post('admin/entreprises/{userId}/credits', [\App\Http\Controllers\AbonnementAdminController::class, 'offrirCredits'])->whereNumber('userId')->name('admin.abonnement.credits');
         Route::post('admin/abonnements/{id}/prolonger', [\App\Http\Controllers\AbonnementAdminController::class, 'prolonger'])->whereNumber('id')->name('admin.abonnements.prolonger');
         Route::post('admin/abonnements/{id}/arreter', [\App\Http\Controllers\AbonnementAdminController::class, 'arreter'])->whereNumber('id')->name('admin.abonnements.arreter');
+        // Lot 5.2 : historique d'une entreprise (lecture seule) et contrôle de la chaîne
+        Route::get('admin/entreprises/{userId}/historique', [\App\Http\Controllers\HistoriqueController::class, 'admin'])->whereNumber('userId')->name('admin.historique');
+        Route::get('admin/entreprises/{userId}/historique/verifier', [\App\Http\Controllers\HistoriqueController::class, 'verifier'])->whereNumber('userId')->middleware('throttle:20,1,historique-verifier')->name('admin.historique.verifier');
         Route::get('admin/entreprises/{userId}/membres', [\App\Http\Controllers\MembreController::class, 'adminListe'])->whereNumber('userId')->name('admin.membres');
         Route::post('admin/membres/{id}/retirer', [\App\Http\Controllers\MembreController::class, 'adminRetirer'])->whereNumber('id')->name('admin.membres.retirer');
         Route::post('admin/offres/{id}/retirer-une', [\App\Http\Controllers\ALaUneController::class, 'retirer'])->whereNumber('id')->name('admin.offres.retirer_une');
