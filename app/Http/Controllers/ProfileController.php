@@ -157,7 +157,7 @@ class ProfileController extends Controller
 {
     $user = Auth::user();
 
-    $entreprise = Entreprise::where('user_id', $user->id)->first();
+    $entreprise = $user->entreprise;
 
     if (!$entreprise) {
         return response()->json(['message' => 'Aucun paramètre entreprise trouvé.'], 404);
@@ -264,7 +264,7 @@ class ProfileController extends Controller
 
 public function updateParametreEntreprise(Request $request)
 {
-    $entreprise = Entreprise::where('user_id', Auth::id())->first();
+    $entreprise = Auth::user()->entreprise;
 
     if (!$entreprise) {
         return response()->json(['message' => 'Aucune entreprise associée à cet utilisateur.'], 404);

@@ -49,6 +49,8 @@ public function index()
         ->get();
 
     $offres->each->rafraichirStatut();
+    // Lot 3.2 : offres « À la une » en tête (ordre stable : les plus récentes ensuite)
+    $offres = $offres->sortBy(fn ($o) => $o->estALaUne() ? 0 : 1)->values();
 
     $offres->transform(function ($offre) {
         return [
@@ -147,9 +149,11 @@ public function index()
         'niveau_requis' => 'nullable|string|max:60',
         'experience' => ['nullable', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
         'date_debut' => 'required|date',
-        'date_fin' => 'required|date|after_or_equal:date_debut'
+        'date_fin' => 'required|date|after_or_equal:date_debut',
+        // Lot 2.1 : dernier jour pour postuler (facultatif, à défaut la date de début)
+        'date_limite_candidature' => 'nullable|date|after_or_equal:today|before_or_equal:date_fin',
 
-    ], [...Offre::MESSAGES_LIEN, ...Offre::MESSAGES_REMUNERATION]);
+    ], [...Offre::MESSAGES_LIEN, ...Offre::MESSAGES_REMUNERATION, ...self::MESSAGES_LIMITE]);
     // Lot 3 : bourse -> ni rémunération ni mode de travail ; couverture seulement pour une bourse
     $validatedData = Offre::preparerSelonType($validatedData, $validatedData['type'] ?? 'stage');
 
@@ -161,6 +165,16 @@ public function index()
 
     if ($exist) {
         return response()->json(['message' => 'Cette offre existe déjà.'], 409);
+    }
+
+    // Lot 3.1 : 3 offres ouvertes en même temps avec l'offre Gratuite ; au-delà, 1 crédit ou un pass
+    $avecCredit = false;
+    if ($user->role === 'entreprise' && \Carbon\Carbon::parse($validatedData['date_fin'])->endOfDay()->gte(now())) {
+        $verdict = \App\Services\Premium::verifierOuverture($entreprise, $request->boolean('utiliser_credit'));
+        if (!$verdict['ok']) {
+            return response()->json(\Illuminate\Support\Arr::except($verdict, ['ok']), 422);
+        }
+        $avecCredit = $verdict['credit'];
     }
 
     $offre = Offre::create([
@@ -183,11 +197,20 @@ public function index()
         'organisme' => $pourOrganisme ? trim($validatedData['organisme']) : null,
         'lien_candidature' => $validatedData['lien_candidature'] ?? null,
         'date_fin' => $validatedData['date_fin'],
+        'date_limite_candidature' => $validatedData['date_limite_candidature'] ?? null,
         'type' => $validatedData['type'] ?? 'stage',
         'domaine' => $validatedData['domaine'] ?? null,
         'niveau_requis' => $validatedData['niveau_requis'] ?? null,
         'experience' => $validatedData['experience'] ?? null,
     ]);
+
+    if ($avecCredit) {
+        if (!\App\Services\Premium::consommer($entreprise, \App\Services\Premium::CREDITS_OFFRE, 'offre', $offre)) {
+            $offre->delete();
+            return response()->json(['message' => "Vos crédits ne suffisent plus pour publier cette offre.", 'code' => 'limite_offres'], 422);
+        }
+        $offre->forceFill(['credit_utilise' => true])->save();
+    }
 
     $offre->dateverify(); // Met à jour le statut automatiquement
 
@@ -263,6 +286,8 @@ public function index()
         $user = Auth::user();
 
         if ($user->role === 'admin' || ($user->role === 'entreprise' && $user->entreprise && (int) $offre->entreprise_id === (int) $user->entreprise->id)) {
+            // Lot 2.1 : les candidats sans réponse sont prévenus avant la suppression
+            \App\Services\RespectCandidat::avantSuppression($offre);
             // Lot 2 : supprimer les CV PDF des candidatures de cette offre
             Candidature::supprimerFichiersCv($offre->candidatures);
             $offre->delete();
@@ -303,15 +328,40 @@ public function index()
         'experience' => ['nullable', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
                 'date_debut' => 'required|date',
                 'date_fin' => 'required|date|after_or_equal:date_debut',
+                'date_limite_candidature' => 'nullable|date|before_or_equal:date_fin',
                 // Offre d'organisme (sans entreprise) : nom et lien restent obligatoires
                 'lien_candidature' => Offre::regleLien(!$offre->entreprise_id),
                 ...(!$offre->entreprise_id ? ['organisme' => 'required|string|max:150'] : []),
-            ], [...Offre::MESSAGES_LIEN, ...Offre::MESSAGES_REMUNERATION]);
+            ], [...Offre::MESSAGES_LIEN, ...Offre::MESSAGES_REMUNERATION, ...self::MESSAGES_LIMITE]);
             // Champ absent = lien retiré (on postule de nouveau sur Nimba Jobs)
             $validatedData['lien_candidature'] ??= null;
+            $validatedData['date_limite_candidature'] ??= null;
             $validatedData = Offre::preparerSelonType($validatedData, $type);
 
+            // Lot 3.1 : rouvrir une offre terminée compte comme une offre ouverte de plus
+            $avecCredit = false;
+            $entrepriseOffre = $offre->entreprise;
+            if ($user->role === 'entreprise' && $entrepriseOffre
+                && \Carbon\Carbon::parse($offre->date_fin)->endOfDay()->lt(now())
+                && \Carbon\Carbon::parse($validatedData['date_fin'])->endOfDay()->gte(now())) {
+                $verdict = \App\Services\Premium::verifierOuverture($entrepriseOffre, $request->boolean('utiliser_credit'), $offre->id);
+                if (!$verdict['ok']) {
+                    return response()->json(\Illuminate\Support\Arr::except($verdict, ['ok']), 422);
+                }
+                $avecCredit = $verdict['credit'];
+                if ($avecCredit && !\App\Services\Premium::consommer($entrepriseOffre, \App\Services\Premium::CREDITS_OFFRE, 'offre', $offre)) {
+                    return response()->json(['message' => "Vos crédits ne suffisent plus pour rouvrir cette offre.", 'code' => 'limite_offres'], 422);
+                }
+            }
+
             $offre->update($validatedData);
+            if ($avecCredit) {
+                $offre->forceFill(['credit_utilise' => true])->save();
+            }
+            // Lot 2.1 : date limite repoussée -> candidatures rouvertes (sauf clôture manuelle, définitive)
+            if ($offre->cloture_notifiee_le && !$offre->cloturee_le && !$offre->candidaturesCloses()) {
+                $offre->forceFill(['cloture_notifiee_le' => null])->save();
+            }
             // Lot 2 : statut recalculé APRÈS la modification (les dates ont pu changer)
             $offre->dateverify();
             $enVerification = \App\Services\Moderation::verifierTexte($offre, $user);
@@ -359,7 +409,10 @@ public function index()
 public function toutesLesOffresPaginees(Request $request)
 {
     // Lot Confiance : seulement les offres visibles (avant : toutes, même cachées)
-    $offres = Offre::with(['entreprise:id,nom_entreprise', ...Offre::AVEC_AUTEUR])->visibles()->latest()->paginate(4);
+    $offres = Offre::with(['entreprise:id,nom_entreprise', ...Offre::AVEC_AUTEUR])->visibles()
+        // Lot 3.2 : offres « À la une » en tête
+        ->orderByRaw('CASE WHEN a_la_une_jusqu_au > ? AND cloturee_le IS NULL THEN 0 ELSE 1 END', [now()])
+        ->latest()->paginate(4);
     $offres->getCollection()->each->rafraichirStatut(); // statut à jour, sans écriture
 
     return response()->json($offres);
@@ -382,7 +435,9 @@ public function publique(string $id)
     $offre->rafraichirStatut();
     $offre->entreprise?->makeHidden('statut');
 
-    return response()->json([...$offre->toArray(), 'entreprise_nom' => $offre->nomRecruteur(), 'publie_par' => $offre->auteurPublic()]);
+    return response()->json([...$offre->toArray(), 'entreprise_nom' => $offre->nomRecruteur(), 'publie_par' => $offre->auteurPublic(),
+        // Lot 2.2 : taux et délai de réponse de l'entreprise (null sous 5 candidatures)
+        'reactivite' => $offre->entreprise ? \App\Services\Reactivite::pour($offre->entreprise) : null]);
 }
 
 /**
@@ -409,6 +464,8 @@ public function entreprisePublique(string $id)
         'offres' => $offres->sortBy(fn ($o) => $o->statut === 'expire' ? 1 : 0)->values(),
         // Point 15 : avis publiés (après modération)
         'avis' => AvisController::synthese($entreprise),
+        // Lot 2.2 : taux et délai de réponse (null sous 5 candidatures)
+        'reactivite' => \App\Services\Reactivite::pour($entreprise),
     ]);
 }
 
@@ -430,6 +487,8 @@ public function mesOffres()
         ->withCount([
             'candidatures',
             'candidatures as candidatures_en_attente_count' => fn ($q) => $q->where('status', Candidature::STATUS_EN_ATTENTE),
+            // Lot 2.1 : candidatures sans réponse depuis plus de 10 jours
+            'candidatures as candidatures_en_retard_count' => fn ($q) => self::enRetard($q),
         ])
         ->latest()
         ->get();
@@ -437,6 +496,70 @@ public function mesOffres()
     $offres->each->rafraichirStatut(); // statut à jour, sans écriture en base
 
     return response()->json($offres);
+}
+
+/** Lot 2.1 : messages de la date limite de candidature */
+private const MESSAGES_LIMITE = [
+    'date_limite_candidature.after_or_equal' => "La date limite de candidature ne peut pas être dans le passé.",
+    'date_limite_candidature.before_or_equal' => "La date limite de candidature doit être avant la date de fin.",
+];
+
+/** Lot 2.1 : candidatures sans réponse depuis plus de 10 jours (ni entretien, ni décision) */
+private static function enRetard($q)
+{
+    return $q->whereIn('status', [Candidature::STATUS_EN_ATTENTE, Candidature::STATUS_VUE])
+        ->where('created_at', '<=', now()->subDays(Candidature::JOURS_ALERTE));
+}
+
+/**
+ * Lot 2.1 : clôture manuelle des candidatures (définitive). Les candidats sans
+ * réponse recevront une réponse automatique dans 7 jours.
+ */
+public function cloturer(string $id)
+{
+    $offre = $this->offreGerable($id);
+    if (!$offre) {
+        return response()->json(['message' => "L'offre n'existe pas."], 404);
+    }
+    if ($offre->estPetitBoulot()) {
+        return response()->json(['message' => 'Un petit boulot se clôt de lui-même au début de la mission.'], 422);
+    }
+    if ($offre->cloturee_le) {
+        return response()->json(['message' => 'Les candidatures de cette offre sont déjà clôturées.'], 422);
+    }
+    $attente = \App\Services\RespectCandidat::cloturer($offre);
+    $jours = \App\Services\RespectCandidat::JOURS_SURSIS;
+
+    return response()->json([
+        'message' => $attente
+            ? ($attente === 1 ? '1 candidat attend' : "{$attente} candidats attendent") . " une réponse : vous avez {$jours} jours pour leur répondre. Ensuite, ils recevront une réponse automatique."
+            : 'Candidatures clôturées.',
+        'en_attente' => $attente,
+        'offre' => $offre->fresh(),
+    ]);
+}
+
+/** Lot 2.2 : réactivité de l'entreprise connectée (score, ou candidatures qui manquent) */
+public function maReactivite()
+{
+    $entreprise = Auth::user()->entreprise;
+    if (!$entreprise) {
+        return response()->json(['message' => 'Aucune entreprise liée à ce compte.'], 403);
+    }
+    return response()->json(\App\Services\Reactivite::detail($entreprise));
+}
+
+/** Lot 2.1 : alerte du tableau de bord (candidatures sans réponse depuis plus de 10 jours) */
+public function candidaturesEnRetard()
+{
+    $entreprise = Auth::user()->entreprise;
+    if (!$entreprise) {
+        return response()->json(['message' => 'Aucune entreprise liée à ce compte.'], 403);
+    }
+    $total = self::enRetard(Candidature::whereHas('offre', fn ($q) => $q->where('entreprise_id', $entreprise->id)
+        ->where('type', '!=', Offre::TYPE_PETIT_BOULOT)))->count();
+
+    return response()->json(['total' => $total, 'jours' => Candidature::JOURS_ALERTE]);
 }
 
 // les offre par entreprises 
@@ -452,7 +575,7 @@ public function countMyOffres()
     }
 
     // 🔍 Récupère l'entreprise liée à l'utilisateur connecté
-    $entreprise = Entreprise::where('user_id', $user->id)->first();
+    $entreprise = $user->entreprise;
 
     if (!$entreprise) {
         return response()->json([
@@ -482,7 +605,7 @@ public function countMyCandidatures()
     }
 
     // Récupère l'entreprise liée à l'utilisateur
-    $entreprise = Entreprise::where('user_id', $user->id)->first();
+    $entreprise = $user->entreprise;
 
     if (!$entreprise) {
         return response()->json([
@@ -515,7 +638,7 @@ public function countValidatedCandidatures()
     }
 
     // 🔍 Récupère l'entreprise liée à l'utilisateur
-    $entreprise = Entreprise::where('user_id', $user->id)->first();
+    $entreprise = $user->entreprise;
 
     if (!$entreprise) {
         return response()->json([
@@ -549,7 +672,7 @@ public function countRefusedCandidatures()
     }
 
     // 🔍 Récupère l'entreprise liée à l'utilisateur
-    $entreprise = Entreprise::where('user_id', $user->id)->first();
+    $entreprise = $user->entreprise;
 
     if (!$entreprise) {
         return response()->json([

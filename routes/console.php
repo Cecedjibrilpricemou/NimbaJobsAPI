@@ -47,6 +47,34 @@ Artisan::command('identites:purger {--jours=90}', function () {
 // Emails en échec définitif : conservés 7 jours pour diagnostic, puis supprimés
 \Illuminate\Support\Facades\Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:30');
 
+// Lot 2.1 : clôture des candidatures, réponses automatiques aux candidats sans réponse
+Artisan::command('candidatures:cloturer', function () {
+    $r = \App\Services\RespectCandidat::traiter();
+    $this->info("{$r['entreprises_prevenues']} entreprise(s) prévenue(s), {$r['reponses_auto']} réponse(s) automatique(s), {$r['petits_boulots']} petit(s) boulot(s) clos.");
+})->purpose('Clôture des candidatures et réponses automatiques aux candidats sans réponse');
+\Illuminate\Support\Facades\Schedule::command('candidatures:cloturer')->hourly()->withoutOverlapping();
+
+// Lot 2.2 : rappel groupé aux entreprises (candidats sans réponse depuis 7 jours, au plus tous les 3 jours)
+Artisan::command('candidatures:rappeler', function () {
+    $n = \App\Services\Reactivite::envoyerRappels();
+    $this->info("{$n} rappel(s) envoyé(s) aux entreprises.");
+})->purpose('Rappelle aux entreprises les candidats qui attendent une réponse');
+\Illuminate\Support\Facades\Schedule::command('candidatures:rappeler')->dailyAt('09:00')->withoutOverlapping();
+
+// Lot 3.1 : rappels de fin de pass (7 jours, 1 jour) et retour en Gratuit
+Artisan::command('abonnements:rappeler', function () {
+    $n = \App\Services\Premium::envoyerRappels();
+    $this->info("{$n} email(s) de fin de pass envoyé(s).");
+})->purpose('Prévient les entreprises dont le pass se termine');
+\Illuminate\Support\Facades\Schedule::command('abonnements:rappeler')->dailyAt('08:00')->withoutOverlapping();
+
+// Lot 3.2 : fin des mises en avant « À la une » (7 jours, ou offre plus ouverte)
+Artisan::command('a-la-une:terminer', function () {
+    $n = \App\Services\ALaUne::terminer();
+    $this->info("{$n} mise(s) en avant terminée(s).");
+})->purpose('Termine les mises en avant « À la une » arrivées au bout ou devenues inutiles');
+\Illuminate\Support\Facades\Schedule::command('a-la-une:terminer')->hourly()->withoutOverlapping();
+
 // Alertes email : nouvelles offres correspondant au profil, une fois par jour
 Artisan::command('alertes:envoyer', function () {
     $n = \App\Services\AlertesOffres::envoyer();

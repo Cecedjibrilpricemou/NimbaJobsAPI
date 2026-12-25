@@ -30,7 +30,7 @@ class Entreprise extends Model
     ];
 
     /** Empreinte du lien « compléter mon dossier » : jamais renvoyée par l'API */
-    protected $hidden = ['lien_dossier_hash'];
+    protected $hidden = ['lien_dossier_hash', 'rappel_reponses_le'];
 
     protected function casts(): array
     {
@@ -39,7 +39,20 @@ class Entreprise extends Model
             'resp_representant_legal' => 'boolean',
             'decide_le' => 'datetime',
             'soumis_le' => 'datetime',
+            'rappel_reponses_le' => 'datetime', // lot 2.2 : dernier rappel « des candidats attendent »
         ];
+    }
+
+    /** Lot 3.1 : pass Pro ou Entreprise */
+    public function abonnements()
+    {
+        return $this->hasMany(Abonnement::class);
+    }
+
+    /** Lot 3.1 : crédits (achetés, offerts ou inclus dans un pass) */
+    public function lotsCredits()
+    {
+        return $this->hasMany(LotCredit::class);
     }
 
     public function user()

@@ -30,6 +30,7 @@ class SitemapController extends Controller
         $front = config('app.front_url');
         $urls = [
             ['loc' => $front . '/', 'freq' => 'daily', 'prio' => '1.0', 'maj' => null],
+            ['loc' => $front . '/tarifs', 'freq' => 'monthly', 'prio' => '0.6', 'maj' => null],
             ['loc' => $front . '/conditions', 'freq' => 'yearly', 'prio' => '0.2', 'maj' => null],
             ['loc' => $front . '/confidentialite', 'freq' => 'yearly', 'prio' => '0.2', 'maj' => null],
         ];

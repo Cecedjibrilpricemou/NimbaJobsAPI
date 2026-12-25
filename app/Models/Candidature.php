@@ -23,11 +23,19 @@ class Candidature extends Model
     // Lot A3.3 : petits boulots (pas d'entretien : on retient directement)
     public const STATUS_RETENUE    = 'retenue';    // retenue pour la mission : les numéros sont partagés
     public const STATUS_TERMINEE   = 'terminee';   // mission terminée
+    // Lot 2.1 : candidatures closes sans réponse de l'entreprise (réponse automatique de la plateforme)
+    public const STATUS_CLOTUREE   = 'cloturee';
     public const STATUTS = [
         self::STATUS_EN_ATTENTE, self::STATUS_VUE, self::STATUS_ENTRETIEN,
         self::STATUS_ACCEPTEE, self::STATUS_REFUSEE, self::STATUS_ANNULEE,
-        self::STATUS_RETENUE, self::STATUS_TERMINEE,
+        self::STATUS_RETENUE, self::STATUS_TERMINEE, self::STATUS_CLOTUREE,
     ];
+    /** Lot 2.1 : statuts qui sont une vraie réponse de l'entreprise (ou de la personne qui publie) */
+    public const STATUTS_REPONSE = [
+        self::STATUS_ENTRETIEN, self::STATUS_ACCEPTEE, self::STATUS_REFUSEE, self::STATUS_RETENUE,
+    ];
+    /** Lot 2.1 : au-delà de ce nombre de jours sans réponse, l'entreprise est alertée */
+    public const JOURS_ALERTE = 10;
     /** Lot A3.3 : qui a annulé une personne retenue */
     public const ANNULEE_PAR_PUBLIEUR = 'publieur';
     public const ANNULEE_PAR_CANDIDAT = 'candidat';
@@ -50,16 +58,43 @@ class Candidature extends Model
         'retenue_le',  // lot A3.3 : retenue pour un petit boulot
         'terminee_le', // lot A3.3 : mission terminée
         'annulee_par', // lot A3.3 : publieur | candidat
+        'repondue_le',  // lot 2.1 : première vraie réponse (remplie automatiquement)
+        'reponse_auto', // lot 2.1 : réponse automatique de la plateforme (statut « cloturee »)
     ];
 
     protected function casts(): array
     {
         return ['date_entretien' => 'datetime', 'vue_le' => 'datetime', 'annulee_le' => 'datetime',
-                'retenue_le' => 'datetime', 'terminee_le' => 'datetime'];
+                'retenue_le' => 'datetime', 'terminee_le' => 'datetime', 'repondue_le' => 'datetime',
+                'reponse_auto' => 'boolean'];
+    }
+
+    /**
+     * Lot 2.1 : la date de la première vraie réponse est notée d'elle-même,
+     * quel que soit l'écran qui change le statut (entreprise, admin, petits boulots).
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Candidature $c) {
+            if ($c->isDirty('status') && !$c->repondue_le && !$c->reponse_auto
+                && in_array($c->status, self::STATUTS_REPONSE, true)) {
+                $c->repondue_le = now();
+            }
+        });
+    }
+
+    /** Lot 2.1 : nombre de jours sans réponse (null si l'entreprise a répondu) */
+    public function getEnAttenteDepuisAttribute(): ?int
+    {
+        if (!in_array($this->status, self::STATUTS_EN_COURS, true) || $this->status === self::STATUS_ENTRETIEN
+            || !$this->created_at) {
+            return null;
+        }
+        return (int) $this->created_at->diffInDays(now());
     }
 
     /** Champs calculés ajoutés au JSON : le CV est-il un vrai fichier PDF ? une lettre est-elle jointe ? */
-    protected $appends = ['cv_est_fichier', 'a_lettre_fichier'];
+    protected $appends = ['cv_est_fichier', 'a_lettre_fichier', 'en_attente_depuis'];
 
     /** Le chemin du fichier n'est jamais renvoyé : la lettre se télécharge par sa route protégée */
     protected $hidden = ['lettre_fichier'];

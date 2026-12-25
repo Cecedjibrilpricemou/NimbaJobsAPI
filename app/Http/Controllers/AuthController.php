@@ -82,10 +82,18 @@ class AuthController extends Controller
     // d'inscription. Sans le statut, l'admin ne pouvait pas savoir quelles
     // entreprises attendaient sa validation.
     $entreprises = User::where('role', 'entreprise')
+        // Lot 4.1 : les membres invités ne sont pas des entreprises
+        ->whereDoesntHave('membre')
         ->with(['entreprise:id,user_id,nom_entreprise,contact,secteur_activite,localisation,pays,statut'])
         ->select('id', 'email', 'role', 'created_at')
         ->latest()
         ->get();
+
+    // Lot 2.2 : réactivité (taux et délai de réponse) pour la colonne et le filtre « Ne répond pas »
+    $scores = \App\Services\Reactivite::pourPlusieurs($entreprises->pluck('entreprise.id')->filter()->values()->all());
+    $entreprises->each(function ($u) use ($scores) {
+        $u->reactivite = $u->entreprise ? ($scores[$u->entreprise->id] ?? null) : null;
+    });
 
     return response()->json([
         'status' => 'success',
@@ -189,6 +197,12 @@ class AuthController extends Controller
             return response()->json(['error' => $message, 'espace_attendu' => $espaceDuCompte], 403);
         }
 
+        // Lot 4.1 : membre retiré (ou invitation pas encore acceptée)
+        if ($user->role === 'entreprise' && !$user->getRelationValue('entreprise') && $user->membre && !$user->membreActif()) {
+            Auth::logout();
+            return response()->json(['error' => "Votre accès à l'espace de cette entreprise a été retiré.", 'acces_retire' => true], 403);
+        }
+
         if ($user->role === 'entreprise' && !$user->entreprise) {
             Auth::logout();
             return response()->json(['error' => 'Compte entreprise incomplet. Contactez l\'administrateur.'], 403);
@@ -281,6 +295,10 @@ class AuthController extends Controller
         }
 
         $token = Auth::login($user);
+        // Lot 5.1 : connexion notée dans l'historique de l'entreprise (propriétaire ou membre)
+        if ($user->role === 'entreprise') {
+            \App\Services\Historique::noter($user->entreprise, 'connexion', null, [], $user);
+        }
 
         return response()->json([
             'message' => 'Connexion réussie',
@@ -291,6 +309,8 @@ class AuthController extends Controller
             'email' => $user->email,
             // Entreprise : "valider" donne accès à l'espace pro, sinon seulement à "Mon dossier"
             'statut_entreprise' => $user->role === 'entreprise' ? $user->entreprise?->statut : null,
+            // Lot 4.1 : rôle et permissions dans l'entreprise (propriétaire ou membre)
+            'droits' => $user->role === 'entreprise' && $user->entreprise ? \App\Services\Membres::droits($user) : null,
             // Nouvelle version des conditions (ou compte créé avant) : à accepter
             'cgu_a_accepter' => $user->cgu_version !== Conditions::VERSION,
         ], 200);

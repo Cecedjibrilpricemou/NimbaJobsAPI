@@ -94,6 +94,10 @@ function dernierLien(email) {
   const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[LIEN-DOSSIER-DEV] ${email} :`));
   return lignes.at(-1)?.split(':').pop().trim();
 }
+function dernierLienInvitation(email) {
+  const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[LIEN-INVITATION-DEV] ${email} :`));
+  return lignes.at(-1)?.split(':').pop().trim();
+}
 function dernierCodeReinit(email) {
   const lignes = readFileSync(JOURNAL, 'utf8').split(/\r?\n/).filter((l) => l.includes(`[OTP-DEV] reinitialisation ${email} :`));
   return lignes.at(-1)?.split(':').pop().trim();
@@ -362,6 +366,162 @@ if (Array.isArray(mes.body) && mes.body.length === 2 && mes.body.every((o) => 'c
   ok++; console.log('✅ Uniquement ses 2 offres, avec le nombre de candidatures');
 } else { ko++; console.log('❌ Offres renvoyées :', JSON.stringify(mes.body).slice(0, 200)); }
 check('Étudiant -> /entreprise/me/offres refusé', await call('GET', '/entreprise/me/offres', { token: tEtu }), 403);
+
+console.log('--- Lot 3.1 : base premium (3 offres gratuites, crédits, pass)');
+{
+  const corpsLim = (n) => ({ ...LIEU, titre: `Offre limite ${n} ${t}`, description: 'Offre pour tester la limite', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin });
+  const idsLim = [];
+  for (const n of [1, 2]) idsLim.push((await call('POST', '/offre', { token: tEnt, body: corpsLim(n) })).body?.offre?.id);
+  const lim = check('4e offre ouverte avec l\'offre Gratuite -> refusée', await call('POST', '/offre', { token: tEnt, body: corpsLim(3) }), 422);
+  lim.body?.code === 'limite_offres' ? ok++ : ko++; console.log(`${lim.body?.code === 'limite_offres' ? '✅' : '❌'} Code « limite_offres » (3 offres ouvertes)`);
+  check('Admin -> offrir 2 crédits', await call('POST', `/admin/entreprises/${userEnt?.id}/credits`, { token: tAdm, body: { quantite: 2, motif: 'Crédits de test' } }), 200);
+  const conf = check('Avec des crédits : confirmation demandée', await call('POST', '/offre', { token: tEnt, body: corpsLim(3) }), 422);
+  conf.body?.code === 'credit_a_confirmer' ? ok++ : ko++; console.log(`${conf.body?.code === 'credit_a_confirmer' ? '✅' : '❌'} Code « credit_a_confirmer »`);
+  const avecCredit = check('Publier avec 1 crédit', await call('POST', '/offre', { token: tEnt, body: { ...corpsLim(3), utiliser_credit: true } }), 201);
+  idsLim.push(avecCredit.body?.offre?.id);
+  const etat = check('Entreprise -> mon abonnement', await call('GET', '/entreprise/me/abonnement', { token: tEnt }), 200);
+  const etatOk = etat.body?.formule === 'gratuit' && etat.body?.credits?.solde === 1 && etat.body?.limite_gratuite === 3;
+  etatOk ? ok++ : ko++; console.log(`${etatOk ? '✅' : '❌'} Gratuit, 1 crédit restant, limite de 3`);
+
+  check('Admin -> régler les tarifs', await call('PUT', '/parametres', { token: tAdm, body: { prix_pro_12: 1000000, packs_credits: [{ credits: 5, prix: 100000 }] } }), 200);
+  check('Pass Entreprise 6 mois sans tarif -> refusé', await call('POST', '/entreprise/me/demandes', { token: tEnt, body: { objet: 'pass', formule: 'entreprise', duree_mois: 6 } }), 422);
+  const dem = check('Demander le Pass Pro 12 mois', await call('POST', '/entreprise/me/demandes', { token: tEnt, body: { objet: 'pass', formule: 'pro', duree_mois: 12 } }), 201);
+  const ref = dem.body?.demande?.reference;
+  /^NJ-[2-9A-HJ-NP-Z]{5}$/.test(ref ?? '') ? ok++ : ko++; console.log(`${/^NJ-/.test(ref ?? '') ? '✅' : '❌'} Référence de paiement ${ref}`);
+  check('Étudiant -> demander un pass refusé', await call('POST', '/entreprise/me/demandes', { token: tEtu, body: { objet: 'credits', credits: 5 } }), 403);
+  check('Déclarer le paiement sans numéro -> refusé', await call('POST', `/entreprise/me/demandes/${dem.body?.demande?.id}/paiement`, { token: tEnt, body: { operateur: 'orange' } }), 422);
+  check('Déclarer le paiement (J\'ai payé)', await call('POST', `/entreprise/me/demandes/${dem.body?.demande?.id}/paiement`, { token: tEnt, body: { operateur: 'orange', numero_transaction: 'MP261225.0001.T' } }), 200);
+  const aVerifier = check('Admin -> demandes à vérifier', await call('GET', '/admin/abonnements?onglet=demandes', { token: tAdm }), 200);
+  const trouvee = (aVerifier.body?.lignes ?? []).some((d) => d.reference === ref && d.statut === 'a_verifier');
+  trouvee ? ok++ : ko++; console.log(`${trouvee ? '✅' : '❌'} La demande attend la vérification de l'admin`);
+  check('Entreprise -> valider sa propre demande refusé', await call('POST', `/admin/demandes/${dem.body?.demande?.id}/valider`, { token: tEnt }), 403);
+  check('Admin -> valider le paiement', await call('POST', `/admin/demandes/${dem.body?.demande?.id}/valider`, { token: tAdm }), 200);
+  const pro = await call('GET', '/entreprise/me/abonnement', { token: tEnt });
+  pro.body?.formule === 'pro' ? ok++ : ko++; console.log(`${pro.body?.formule === 'pro' ? '✅' : '❌'} Pass Pro actif (offres illimitées)`);
+  check('Pass Pro : 5e offre sans crédit', await call('POST', '/offre', { token: tEnt, body: corpsLim(4) }), 201);
+  const fiche = check('Admin -> fiche abonnement et journal', await call('GET', `/admin/entreprises/${userEnt?.id}/abonnement`, { token: tAdm }), 200);
+  const journalOk = (fiche.body?.journal ?? []).some((j) => j.action === 'demande_validee');
+  journalOk ? ok++ : ko++; console.log(`${journalOk ? '✅' : '❌'} Journal : validation inscrite`);
+  const derniere = (await call('GET', '/entreprise/me/offres', { token: tEnt })).body?.find((o) => o.titre === corpsLim(4).titre)?.id;
+  for (const id of [...idsLim, derniere].filter(Boolean)) await call('DELETE', `/offre/${id}`, { token: tEnt });
+}
+
+console.log('--- Lot 4.1 : membres et rôles');
+{
+  const emailMembre = `membre.${t}@test.gn`;
+  check('Étudiant -> inviter un membre refusé', await call('POST', '/entreprise/me/membres', { token: tEtu, body: { email: emailMembre, prenom: 'Awa', nom: 'Bah', role: 'recruteur' } }), 403);
+  check('Inviter un membre : email invalide refusé', await call('POST', '/entreprise/me/membres', { token: tEnt, body: { email: 'pas-un-email', prenom: 'Awa', nom: 'Bah', role: 'recruteur' } }), 422);
+  check('Inviter un membre (Recruteur)', await call('POST', '/entreprise/me/membres', { token: tEnt, body: { email: emailMembre, prenom: 'Awa', nom: 'Bah', role: 'recruteur' } }), 201);
+  const jeton = dernierLienInvitation(emailMembre);
+  const invit = check('Lien d\'invitation (sans connexion)', await call('GET', `/public/invitations/${jeton}`), 200);
+  invit.body?.libelle_role === 'Recruteur' ? ok++ : ko++; console.log(`${invit.body?.libelle_role === 'Recruteur' ? '✅' : '❌'} Invitation : rôle Recruteur`);
+  check('Accepter sans mot de passe -> refusé', await call('POST', `/public/invitations/${jeton}`, { body: { cgu: true } }), 422);
+  check('Accepter l\'invitation (mot de passe choisi)', await call('POST', `/public/invitations/${jeton}`, { body: { password: 'MotDePasse123', password_confirmation: 'MotDePasse123', cgu: true } }), 200);
+  check('Lien déjà utilisé -> plus valable', await call('GET', `/public/invitations/${jeton}`), 410);
+  const cxMembre = await connecter('Membre -> connexion', { email: emailMembre, password: 'MotDePasse123', espace: 'pro' });
+  const tMembre = cxMembre.body?.access_token;
+  cxMembre.body?.droits?.role === 'recruteur' ? ok++ : ko++; console.log(`${cxMembre.body?.droits?.role === 'recruteur' ? '✅' : '❌'} Connexion : droits du Recruteur`);
+  check('Membre -> voir les offres de l\'entreprise', await call('GET', '/entreprise/me/offres', { token: tMembre }), 200);
+  check('Recruteur -> abonnement refusé', await call('GET', '/entreprise/me/abonnement', { token: tMembre }), 403);
+  check('Recruteur -> page Membres refusée', await call('GET', '/entreprise/me/membres', { token: tMembre }), 403);
+  const liste = check('Propriétaire -> page Membres', await call('GET', '/entreprise/me/membres', { token: tEnt }), 200);
+  const idMembre = (liste.body?.membres ?? []).find((m) => m.email === emailMembre)?.id;
+  check('Retirer le membre', await call('POST', `/entreprise/me/membres/${idMembre}/retirer`, { token: tEnt }), 200);
+  const coupe = check('Membre retiré -> accès coupé tout de suite', await call('GET', '/entreprise/me/offres', { token: tMembre }), 403);
+  coupe.body?.acces_retire ? ok++ : ko++; console.log(`${coupe.body?.acces_retire ? '✅' : '❌'} Réponse « accès retiré »`);
+  check('Membre retiré -> connexion refusée', await call('POST', '/login', { body: { email: emailMembre, password: 'MotDePasse123', espace: 'pro' } }), 403);
+}
+
+console.log('--- Lot 4.2 : rôles personnalisés');
+{
+  check('Étudiant -> créer un rôle refusé', await call('POST', '/entreprise/me/roles', { token: tEtu, body: { nom: 'Rôle', permissions: ['offres'] } }), 403);
+  check('Créer un rôle sans permission -> refusé', await call('POST', '/entreprise/me/roles', { token: tEnt, body: { nom: `Vide ${t}`, permissions: [] } }), 422);
+  check('Créer un rôle au nom réservé -> refusé', await call('POST', '/entreprise/me/roles', { token: tEnt, body: { nom: 'Recruteur', permissions: ['offres'] } }), 422);
+  const cree = check('Créer le rôle « Chargé RH » (Décider)', await call('POST', '/entreprise/me/roles', { token: tEnt, body: { nom: `Chargé RH ${t}`, permissions: ['decider'] } }), 201);
+  const role = (cree.body?.roles ?? []).find((r) => r.personnalise && r.libelle === `Chargé RH ${t}`);
+  const lie = JSON.stringify(role?.permissions) === JSON.stringify(['candidatures', 'decider']);
+  lie ? ok++ : ko++; console.log(`${lie ? '✅' : '❌'} « Décider » coche aussi « Voir les candidatures »`);
+  const emailRh = `rh.${t}@test.gn`;
+  check('Inviter un membre avec le rôle personnalisé', await call('POST', '/entreprise/me/membres', { token: tEnt, body: { email: emailRh, prenom: 'Mariama', nom: 'Sow', role: role?.valeur } }), 201);
+  const jeton = dernierLienInvitation(emailRh);
+  check('Accepter l\'invitation', await call('POST', `/public/invitations/${jeton}`, { body: { password: 'MotDePasse123', password_confirmation: 'MotDePasse123', cgu: true } }), 200);
+  const cx = await connecter('Membre (rôle personnalisé) -> connexion', { email: emailRh, password: 'MotDePasse123', espace: 'pro' });
+  const tRh = cx.body?.access_token;
+  cx.body?.droits?.libelle_role === `Chargé RH ${t}` ? ok++ : ko++; console.log(`${cx.body?.droits?.libelle_role === `Chargé RH ${t}` ? '✅' : '❌'} Connexion : libellé du rôle personnalisé`);
+  check('Rôle sans « offres » -> publier refusé', await call('POST', '/offre', { token: tRh, body: { titre: 'Essai' } }), 403);
+  check('Supprimer un rôle encore donné -> refusé', await call('DELETE', `/entreprise/me/roles/${role?.id}`, { token: tEnt }), 422);
+  check('Modifier le rôle (ajout « offres »)', await call('PUT', `/entreprise/me/roles/${role?.id}`, { token: tEnt, body: { nom: `Chargé RH ${t}`, permissions: ['decider', 'offres'] } }), 200);
+  const droits = (await call('GET', '/entreprise/me/droits', { token: tRh })).body;
+  droits?.permissions?.includes('offres') ? ok++ : ko++; console.log(`${droits?.permissions?.includes('offres') ? '✅' : '❌'} Modification appliquée tout de suite`);
+  const idRh = ((await call('GET', '/entreprise/me/membres', { token: tEnt })).body?.membres ?? []).find((m) => m.email === emailRh)?.id;
+  check('Retirer le membre', await call('POST', `/entreprise/me/membres/${idRh}/retirer`, { token: tEnt }), 200);
+  check('Supprimer le rôle (plus donné)', await call('DELETE', `/entreprise/me/roles/${role?.id}`, { token: tEnt }), 200);
+}
+
+console.log('--- Lot 5.1 : historique d\'activité');
+{
+  check('Étudiant -> historique refusé', await call('GET', '/entreprise/me/historique', { token: tEtu }), 403);
+  const h = check('Propriétaire -> historique', await call('GET', '/entreprise/me/historique', { token: tEnt }), 200);
+  const actions = (h.body?.lignes ?? []).map((l) => l.action);
+  const attendues = ['role_supprime', 'membre_retire', 'role_modifie', 'membre_arrive', 'membre_invite', 'role_cree', 'connexion'];
+  const toutes = attendues.every((a) => actions.includes(a));
+  toutes ? ok++ : ko++; console.log(`${toutes ? '✅' : '❌'} Actions de l'équipe et connexions notées`, toutes ? '' : JSON.stringify(actions.slice(0, 15)));
+  const premiere = h.body?.lignes?.[0];
+  const avecPersonne = premiere?.action === 'role_supprime' && premiere?.auteur?.role === 'Propriétaire' && premiere?.objet === `Chargé RH ${t}`;
+  avecPersonne ? ok++ : ko++; console.log(`${avecPersonne ? '✅' : '❌'} Dernière ligne : rôle supprimé par le propriétaire`);
+  const equipe = check('Historique filtré (type Équipe)', await call('GET', '/entreprise/me/historique?type=equipe', { token: tEnt }), 200);
+  const filtre = (equipe.body?.lignes ?? []).length > 0 && equipe.body.lignes.every((l) => l.categorie === 'equipe');
+  filtre ? ok++ : ko++; console.log(`${filtre ? '✅' : '❌'} Filtre par type`);
+  check('Historique : type inconnu refusé', await call('GET', '/entreprise/me/historique?type=inconnu', { token: tEnt }), 422);
+  check('Historique : aucune route de suppression', await call('DELETE', '/entreprise/me/historique', { token: tEnt }), 405);
+}
+
+console.log('--- Lot 5.2 : historique (formule, export, contrôle admin)');
+{
+  const h = (await call('GET', '/entreprise/me/historique', { token: tEnt })).body ?? {};
+  const champs = 'limite_jours' in h && 'lignes_masquees' in h && typeof h.export_possible === 'boolean';
+  champs ? ok++ : ko++; console.log(`${champs ? '✅' : '❌'} Historique : limite selon la formule et export indiqués`);
+  const exp = await call('GET', '/entreprise/me/historique/export', { token: tEnt });
+  const attendu = h.export_possible ? 200 : 403;
+  check(`Export CSV (${h.export_possible ? 'Pass' : 'Gratuit : refusé'})`, exp, attendu);
+  if (h.export_possible) {
+    const csv = typeof exp.body === 'string' && exp.body.replace(/^\uFEFF/, '').startsWith('Date;Heure;Personne');
+    csv ? ok++ : ko++; console.log(`${csv ? '✅' : '❌'} Export : en-têtes CSV`);
+  }
+  check('Export : plus d\'un an refusé', await call('GET', '/entreprise/me/historique/export?du=2025-01-01&au=2026-06-30', { token: tEnt }), h.export_possible ? 422 : 403);
+  check('Entreprise -> contrôle admin refusé', await call('GET', `/admin/entreprises/${userEnt?.id}/historique/verifier`, { token: tEnt }), 403);
+  check('Admin -> historique de l\'entreprise', await call('GET', `/admin/entreprises/${userEnt?.id}/historique`, { token: tAdm }), 200);
+  const v = check('Admin -> vérifier l\'intégrité', await call('GET', `/admin/entreprises/${userEnt?.id}/historique/verifier`, { token: tAdm }), 200);
+  const intacte = v.body?.intacte === true && v.body?.lignes_verifiees > 0;
+  intacte ? ok++ : ko++; console.log(`${intacte ? '✅' : '❌'} Chaîne intacte (${v.body?.lignes_verifiees} lignes)`);
+}
+
+console.log('--- Nos formules : tarifs publics');
+{
+  const tarifs = check('Tarifs publics (sans connexion)', await call('GET', '/public/tarifs'), 200);
+  const sansNumeros = Array.isArray(tarifs.body?.formules) && tarifs.body.formules.length === 3 && !('paiement' in (tarifs.body ?? {}));
+  sansNumeros ? ok++ : ko++; console.log(`${sansNumeros ? '✅' : '❌'} 3 formules, sans numéros de paiement`);
+}
+
+console.log('--- Lot 3.2 : mise en avant « À la une »');
+{
+  const corpsUne = { ...LIEU, titre: `Offre à la une ${t}`, description: 'Offre pour tester la mise en avant', duree: '1 mois', location: 'Conakry', date_debut: today, date_fin: fin };
+  const idUne = (await call('POST', '/offre', { token: tEnt, body: corpsUne })).body?.offre?.id;
+  const avant = (await call('GET', '/entreprise/me/a-la-une', { token: tEnt })).body;
+  check('Étudiant -> mettre une offre à la une refusé', await call('POST', `/entreprise/me/offres/${idUne}/a-la-une`, { token: tEtu }), 403);
+  const une = check('Mettre l\'offre à la une (2 crédits)', await call('POST', `/entreprise/me/offres/${idUne}/a-la-une`, { token: tEnt }), 201);
+  const pris = une.body?.offre?.a_la_une === true && une.body?.solde_credits === avant?.solde_credits - 2;
+  pris ? ok++ : ko++; console.log(`${pris ? '✅' : '❌'} Badge « À la une » et 2 crédits utilisés`);
+  const liste = (await call('GET', '/offre')).body ?? [];
+  liste[0]?.id === idUne ? ok++ : ko++; console.log(`${liste[0]?.id === idUne ? '✅' : '❌'} L'offre à la une est en tête de la liste`);
+  check('Remettre à la une une offre déjà à la une -> refusé', await call('POST', `/entreprise/me/offres/${idUne}/a-la-une`, { token: tEnt }), 422);
+  check('Entreprise -> retirer de la une (admin) refusé', await call('POST', `/admin/offres/${idUne}/retirer-une`, { token: tEnt, body: { motif: 'Essai de retrait' } }), 403);
+  check('Admin -> retirer de la une, crédits rendus', await call('POST', `/admin/offres/${idUne}/retirer-une`, { token: tAdm, body: { motif: 'Essai de retrait' } }), 200);
+  const apres = (await call('GET', '/entreprise/me/a-la-une', { token: tEnt })).body;
+  const rendu = apres?.solde_credits === avant?.solde_credits && apres?.places_prises === avant?.places_prises;
+  rendu ? ok++ : ko++; console.log(`${rendu ? '✅' : '❌'} Crédits rendus et place libérée`);
+  if (idUne) await call('DELETE', `/offre/${idUne}`, { token: tEnt });
+}
 check('Entreprise -> modifier ses paramètres', await call('POST', '/entreprise/parametre', { token: tEnt, body: {
   nom_entreprise: ent.nom_entreprise + ' SARL', localisation: 'Kaloum', linkedin: 'https://linkedin.com/company/test',
 } }), 200);
@@ -1156,6 +1316,48 @@ console.log('--- Petits boulots : répondre, retenir, numéros, désistement (A3
   check('Se désister sans motif -> refusé', await call('PUT', `/petits-boulots/candidatures/${rep?.id}/desister`, { token: tEtu, body: {} }), 422);
   check('Candidat -> se désister avec un motif', await call('PUT', `/petits-boulots/candidatures/${rep?.id}/desister`, { token: tEtu, body: { motif: 'Je ne suis plus disponible samedi.' } }), 200);
   check('Entreprise -> retirer la mission', await call('DELETE', `/petits-boulots/${idPb}`, { token: tEnt }), 200);
+}
+
+console.log('--- Respect du candidat : date limite, clôture, alerte');
+{
+  const hier = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  const corpsCl = { ...LIEU, titre: `Stage clôture ${t}`, description: 'Offre à clôturer', duree: '2 mois', location: 'Conakry', date_debut: fin, date_fin: fin };
+  check('Date limite de candidature dans le passé -> refusée', await call('POST', '/offre', { token: tEnt, body: { ...corpsCl, date_limite_candidature: hier } }), 422);
+  const oCl = check('Créer une offre avec une date limite', await call('POST', '/offre', { token: tEnt, body: { ...corpsCl, date_limite_candidature: today } }), 201);
+  const idCl = oCl.body.offre?.id;
+  const ouverte = oCl.body.offre?.candidatures_closes === false && String(oCl.body.offre?.date_limite_candidature ?? '').startsWith(today);
+  ouverte ? ok++ : ko++; console.log(`${ouverte ? '✅' : '❌'} Date limite enregistrée, candidatures ouvertes`);
+  check('Étudiant postule avant la clôture', await callForm('/postuler', tEtu, { offre_id: String(idCl), lettre_motivation: lettre, cv: pdf() }), [200, 201]);
+  check('Étudiant -> clôturer refusé', await call('POST', `/offre/${idCl}/cloturer`, { token: tEtu }), 403);
+  const cl = check('Entreprise -> clôturer les candidatures', await call('POST', `/offre/${idCl}/cloturer`, { token: tEnt }), 200);
+  const msgCl = String(cl.body?.message ?? '').includes('7 jours');
+  msgCl ? ok++ : ko++; console.log(`${msgCl ? '✅' : '❌'} Message : 7 jours pour répondre`);
+  check('Clôturer une deuxième fois -> refusé', await call('POST', `/offre/${idCl}/cloturer`, { token: tEnt }), 422);
+  const pubCl = await call('GET', `/public/offres/${idCl}`);
+  pubCl.body?.candidatures_closes === true ? ok++ : ko++; console.log(`${pubCl.body?.candidatures_closes === true ? '✅' : '❌'} Page publique : candidatures closes`);
+  const etuCl = check('Postuler après la clôture -> refusé', await callForm('/postuler', tEtu, { offre_id: String(idCl), lettre_motivation: lettre, cv: pdf() }), 422);
+  const msgClos = JSON.stringify(etuCl.body ?? '').includes('closes');
+  msgClos ? ok++ : ko++; console.log(`${msgClos ? '✅' : '❌'} Message : candidatures closes`);
+  const retard = check('Entreprise -> candidatures en attente depuis 10 jours', await call('GET', '/entreprise/me/candidatures/en-retard', { token: tEnt }), 200);
+  const retardOk = Number.isInteger(retard.body?.total) && retard.body?.jours === 10;
+  retardOk ? ok++ : ko++; console.log(`${retardOk ? '✅' : '❌'} Alerte : total et seuil de 10 jours`);
+  const mesCl = await call('GET', '/entreprise/me/offres', { token: tEnt });
+  const compteOk = Array.isArray(mesCl.body) && mesCl.body.every((o) => 'candidatures_en_retard_count' in o);
+  compteOk ? ok++ : ko++; console.log(`${compteOk ? '✅' : '❌'} Mes offres : nombre de candidatures en retard`);
+  check('Supprimer l\'offre clôturée (le candidat est prévenu)', await call('DELETE', `/offre/${idCl}`, { token: tEnt }), 200);
+
+  // Lot 2.2 : réactivité (taux et délai de réponse)
+  const reac = check('Entreprise -> sa réactivité', await call('GET', '/entreprise/me/reactivite', { token: tEnt }), 200);
+  const reacOk = reac.body?.minimum === 5 && Number.isInteger(reac.body?.candidatures_comptees) && 'score' in (reac.body ?? {});
+  reacOk ? ok++ : ko++; console.log(`${reacOk ? '✅' : '❌'} Réactivité : score (ou nombre de candidatures comptées) et minimum de 5`);
+  check('Étudiant -> réactivité d\'une entreprise refusé', await call('GET', '/entreprise/me/reactivite', { token: tEtu }), 403);
+  const idEntPub = mesCl.body?.[0]?.entreprise_id;
+  const pageEnt = check('Page publique de l\'entreprise', await call('GET', `/public/entreprises/${idEntPub}`), 200);
+  const reacPub = 'reactivite' in (pageEnt.body ?? {});
+  reacPub ? ok++ : ko++; console.log(`${reacPub ? '✅' : '❌'} Page publique : réactivité présente (null sous 5 candidatures)`);
+  const listeReac = await call('GET', '/entrepriseliste', { token: tAdm });
+  const colonneOk = (listeReac.body?.liste_des_entreprises ?? []).every((u) => 'reactivite' in u);
+  colonneOk ? ok++ : ko++; console.log(`${colonneOk ? '✅' : '❌'} Back-office : réactivité de chaque entreprise`);
 }
 
 console.log('--- Données personnelles : export et suppression du compte');
