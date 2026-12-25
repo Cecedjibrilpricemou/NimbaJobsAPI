@@ -350,6 +350,14 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
                 Route::put('documents/{id}/restaurer', [\App\Http\Controllers\BureauDocumentController::class, 'restaurer'])->whereNumber('id')->name('bureau.documents.restaurer');
                 Route::delete('documents/{id}', [\App\Http\Controllers\BureauDocumentController::class, 'destroy'])->whereNumber('id')->name('bureau.documents.supprimer');
                 Route::post('dossiers/{id}/lien-depot', [\App\Http\Controllers\BureauDocumentController::class, 'creerLien'])->whereNumber('id')->name('bureau.liens.creer');
+                // Lot 8.3 : tâches et modèles
+                Route::post('taches', [\App\Http\Controllers\BureauTacheController::class, 'store'])->name('bureau.taches.creer');
+                Route::put('taches/{id}', [\App\Http\Controllers\BureauTacheController::class, 'update'])->whereNumber('id')->name('bureau.taches.modifier');
+                Route::delete('taches/{id}', [\App\Http\Controllers\BureauTacheController::class, 'destroy'])->whereNumber('id')->name('bureau.taches.supprimer');
+                Route::put('taches/{id}/fait', [\App\Http\Controllers\BureauTacheController::class, 'cocher'])->whereNumber('id')->name('bureau.taches.cocher');
+                Route::post('modeles', [\App\Http\Controllers\BureauModeleController::class, 'store'])->name('bureau.modeles.creer');
+                Route::put('modeles/{id}', [\App\Http\Controllers\BureauModeleController::class, 'update'])->whereNumber('id')->name('bureau.modeles.modifier');
+                Route::delete('modeles/{id}', [\App\Http\Controllers\BureauModeleController::class, 'destroy'])->whereNumber('id')->name('bureau.modeles.supprimer');
                 Route::delete('dossiers/{id}/lien-depot', [\App\Http\Controllers\BureauDocumentController::class, 'desactiverLien'])->whereNumber('id')->name('bureau.liens.desactiver');
             });
             // Lot 8.2 : envoi de fichiers (10 Mo au plus chacun), compteur à part
@@ -357,6 +365,8 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
             Route::get('dossiers/{id}/documents', [\App\Http\Controllers\BureauDocumentController::class, 'index'])->whereNumber('id')->name('bureau.documents');
             Route::get('documents/{id}/telecharger', [\App\Http\Controllers\BureauDocumentController::class, 'telecharger'])->whereNumber('id')->middleware('throttle:300,60,bureau-telecharger')->name('bureau.documents.telecharger');
             Route::get('corbeille', [\App\Http\Controllers\BureauDocumentController::class, 'corbeille'])->name('bureau.corbeille');
+            Route::get('taches', [\App\Http\Controllers\BureauTacheController::class, 'index'])->name('bureau.taches');
+            Route::get('modeles', [\App\Http\Controllers\BureauModeleController::class, 'index'])->name('bureau.modeles');
         });
         // Lot 5.1 : historique d'activité (lecture seule)
         Route::get('entreprise/me/historique', [\App\Http\Controllers\HistoriqueController::class, 'index'])->name('historique.index');
