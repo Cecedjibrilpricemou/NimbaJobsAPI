@@ -7,6 +7,7 @@ use App\Models\Mandat;
 use App\Services\Bureau;
 use App\Services\Cabinet;
 use App\Services\Historique;
+use App\Services\ListeCourte;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -70,7 +71,7 @@ class MandatController extends Controller
         if (!$mandat) return $this->introuvable();
 
         return response()->json(['mandat' => Cabinet::resume($mandat, collect(Bureau::equipe($entreprise))->keyBy('id')),
-            'offres' => Cabinet::offres($mandat)]);
+            'offres' => Cabinet::offres($mandat)] + ListeCourte::fiche($mandat));
     }
 
     public function store(Request $request)
