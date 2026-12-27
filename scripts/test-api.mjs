@@ -1411,6 +1411,21 @@ const listeOk = listeMandats.body?.mandats?.length === 1 && listeMandats.body?.c
 listeOk ? ok++ : ko++; console.log(`${listeOk ? '✅' : '❌'} Liste : le mandat et ses clients`);
 check('Étudiant -> mandats refusé', await call('GET', '/entreprise/me/mandats', { token: tEtu }), 403);
 
+console.log('--- Lot C2 : offre pour un client, client confidentiel');
+const mandatC2 = await call('POST', '/entreprise/me/mandats', { token: tEnt, body: { nouveau_client: 'Client Très Secret', poste: 'Caissier' } });
+const idMandatC2 = mandatC2.body?.mandat?.id;
+check('Offre pour un mandat clôturé -> refusé', await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `Offre mandat clos ${t}`,
+  description: 'Pour un client', duree: '1 mois', location: 'Conakry', date_debut: '2025-01-01', date_fin: '2025-02-01', mandat_id: idMandat } }), 422);
+const offreC2 = check('Offre confidentielle pour un mandat', await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `Offre client secret ${t}`,
+  description: 'Pour un client', duree: '1 mois', location: 'Conakry', date_debut: '2025-01-01', date_fin: '2025-02-01',
+  mandat_id: idMandatC2, client_confidentiel: true } }), 201);
+const pubC2 = check('Page publique de l\'offre confidentielle', await call('GET', `/public/offres/${offreC2.body?.offre?.id}`), 200);
+const secretOk = pubC2.body?.pour_client?.confidentiel === true && !JSON.stringify(pubC2.body).includes('Client Très Secret');
+secretOk ? ok++ : ko++; console.log(`${secretOk ? '✅' : '❌'} Client confidentiel : jamais nommé sur la page publique`);
+const ficheC2 = check('Fiche du mandat : offres rattachées', await call('GET', `/entreprise/me/mandats/${idMandatC2}`, { token: tEnt }), 200);
+const ficheOk = ficheC2.body?.mandat?.offres_count === 1 && ficheC2.body?.offres?.[0]?.client_confidentiel === true;
+ficheOk ? ok++ : ko++; console.log(`${ficheOk ? '✅' : '❌'} Fiche du mandat : 1 offre, confidentielle`);
+
 console.log('--- Données personnelles : export et suppression du compte');
 const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);
 const expOk = expEtu.body?.compte?.email === etu.email && expEtu.body?.compte?.conditions_acceptees?.version
