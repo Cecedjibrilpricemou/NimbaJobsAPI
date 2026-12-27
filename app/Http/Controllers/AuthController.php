@@ -485,7 +485,7 @@ class AuthController extends Controller
                 if (!array_key_exists($type, Kyc::TYPES_DOCUMENTS) || !$fichier) {
                     continue;
                 }
-                $chemin = $fichier->store("kyc/{$entreprise->id}", DossierEntrepriseController::DISQUE);
+                $chemin = \App\Support\Fichiers::enregistrer($fichier, "kyc/{$entreprise->id}", DossierEntrepriseController::DISQUE);
                 $chemins[] = $chemin;
                 DocumentEntreprise::create([
                     'entreprise_id' => $entreprise->id,
@@ -506,6 +506,9 @@ class AuthController extends Controller
                 Storage::disk(DossierEntrepriseController::DISQUE)->delete($chemin);
             }
             Log::error('Inscription entreprise échouée', ['exception' => $e]);
+            if ($e instanceof \App\Exceptions\FichierNonEnregistre) {
+                return $e->render();
+            }
             return response()->json(['message' => "Erreur lors de l'enregistrement. Veuillez réessayer."], 500);
         }
 

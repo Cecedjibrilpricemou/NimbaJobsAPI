@@ -82,7 +82,7 @@ class ParametreController extends Controller
 
         $this->supprimerFichiersLogo();
         $fichier = $request->file('logo');
-        $fichier->storeAs(self::DOSSIER_LOGO, 'logo.' . $fichier->extension(), self::DISQUE);
+        \App\Support\Fichiers::enregistrer($fichier, self::DOSSIER_LOGO, self::DISQUE, 'logo.' . $fichier->extension());
 
         // "?v=" change à chaque envoi : le navigateur ne garde pas l'ancien logo en cache
         ParametresSite::enregistrer(['logo_url' => '/parametres/logo?v=' . time()]);
@@ -130,7 +130,7 @@ class ParametreController extends Controller
 
         $this->supprimerFichiersPhoto($emplacement);
         $fichier = $request->file('photo');
-        $fichier->storeAs(self::DOSSIER_PHOTOS, $emplacement . '.' . $fichier->extension(), self::DISQUE);
+        \App\Support\Fichiers::enregistrer($fichier, self::DOSSIER_PHOTOS, self::DISQUE, $emplacement . '.' . $fichier->extension());
 
         // "?v=" change à chaque envoi : le navigateur ne garde pas l'ancienne photo en cache
         ParametresSite::enregistrer(['photo_' . $emplacement => '/parametres/photos/' . $emplacement . '?v=' . time()]);

@@ -60,10 +60,7 @@ class BureauDocuments
     public static function ajouter(Entreprise $entreprise, BureauDossier $dossier, UploadedFile $fichier, ?User $auteur, bool $parClient = false): array
     {
         $nom = self::nomPropre($fichier);
-        $chemin = $fichier->store("bureau/{$entreprise->id}/{$dossier->id}", self::DISQUE);
-        if (!$chemin) {
-            throw new \RuntimeException('Fichier non enregistré.');
-        }
+        $chemin = \App\Support\Fichiers::enregistrer($fichier, "bureau/{$entreprise->id}/{$dossier->id}", self::DISQUE);
         try {
             return DB::transaction(function () use ($entreprise, $dossier, $fichier, $auteur, $parClient, $nom, $chemin) {
                 if (DB::getDriverName() === 'pgsql') {
