@@ -131,6 +131,11 @@ Route::get('public/etablissements', [ProfileController::class, 'suggestionsEtabl
 Route::post('envoyer-message', [MessageController::class, 'store'])
     ->middleware('throttle:contact')
     ->name('messages.store');
+// Conversation du visiteur par le lien reçu par email (30 jours, sans compte)
+Route::get('public/messages/{jeton}', [MessageController::class, 'conversation'])->where('jeton', '[A-Za-z0-9]{40}')
+    ->middleware('throttle:30,1,contact-conversation')->name('public.messages.show');
+Route::post('public/messages/{jeton}', [MessageController::class, 'repondreVisiteur'])->where('jeton', '[A-Za-z0-9]{40}')
+    ->middleware('throttle:10,10,contact-reponse')->name('public.messages.repondre');
 
 // Paramètres du site (nom, contact, textes de l'accueil, FAQ, logo) — lecture publique
 Route::get('parametres', [ParametreController::class, 'index'])->name('parametres.index');
@@ -512,6 +517,11 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::put('admin/candidats/{id}/debloquer', [\App\Http\Controllers\BlocageCandidatController::class, 'debloquer'])->whereNumber('id')->name('admin.candidats.debloquer');
 
         Route::get('messages', [MessageController::class, 'index'])->name('admin.messages');
+        Route::get('messages/non-lus', [MessageController::class, 'nonLus'])->name('admin.messages.non_lus');
+        Route::get('messages/{id}', [MessageController::class, 'show'])->whereNumber('id')->name('admin.messages.show');
+        Route::post('messages/{id}/reponses', [MessageController::class, 'repondre'])->whereNumber('id')->middleware('throttle:30,1,contact-equipe')->name('admin.messages.repondre');
+        Route::put('messages/{id}/statut', [MessageController::class, 'changerStatut'])->whereNumber('id')->name('admin.messages.statut');
+        Route::delete('messages/{id}', [MessageController::class, 'destroy'])->whereNumber('id')->name('admin.messages.supprimer');
 
         // Paramètres du site (Admin > Paramètres)
         Route::put('parametres', [ParametreController::class, 'update'])->name('admin.parametres.update');
