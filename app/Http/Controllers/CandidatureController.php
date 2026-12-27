@@ -72,7 +72,7 @@ class CandidatureController extends Controller
     /** Enregistre le PDF reçu (nom aléatoire généré par Laravel) et renvoie son chemin. */
     private function enregistrerCv(Request $request): string
     {
-        return $request->file('cv')->store('cvs', self::DISQUE_CV);
+        return \App\Support\Fichiers::enregistrer($request->file('cv'), 'cvs', self::DISQUE_CV);
     }
 
     /** Supprime l'ancien PDF d'une candidature, s'il y en a un. */
@@ -202,12 +202,12 @@ class CandidatureController extends Controller
             $cv = $this->enregistrerCv($request);
         } elseif ($user->profile?->cv && Storage::disk(self::DISQUE_CV)->exists($user->profile->cv)) {
             $cv = 'cvs/' . Str::random(40) . '.pdf';
-            Storage::disk(self::DISQUE_CV)->copy($user->profile->cv, $cv);
+            \App\Support\Fichiers::copier($user->profile->cv, $cv, self::DISQUE_CV);
         } else {
             return response()->json(['message' => 'Ajoutez votre CV (PDF) ou enregistrez-en un dans votre profil.'], 422);
         }
 
-        $lettre = $request->hasFile('lettre') ? $request->file('lettre')->store('lettres', self::DISQUE_CV) : null;
+        $lettre = $request->hasFile('lettre') ? \App\Support\Fichiers::enregistrer($request->file('lettre'), 'lettres', self::DISQUE_CV) : null;
 
         try {
             $candidature = Candidature::create([
@@ -316,7 +316,7 @@ class CandidatureController extends Controller
             }
             if ($request->hasFile('lettre')) {
                 $this->supprimerFichierLettre($candidature); // on remplace l'ancienne lettre
-                $validated['lettre_fichier'] = $request->file('lettre')->store('lettres', self::DISQUE_CV);
+                $validated['lettre_fichier'] = \App\Support\Fichiers::enregistrer($request->file('lettre'), 'lettres', self::DISQUE_CV);
             }
 
             $candidature->update($validated);

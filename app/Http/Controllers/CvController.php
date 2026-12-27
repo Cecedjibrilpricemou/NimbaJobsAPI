@@ -85,7 +85,7 @@ class CvController extends Controller
         if (!$profil->nom || !$profil->prenom) return $this->identiteIncomplete();
 
         $chemin = 'cvs-profils/' . Str::uuid() . '.pdf';
-        Storage::disk(self::DISQUE_CV)->put($chemin, $this->fabriquer($profil, $request)->output());
+        \App\Support\Fichiers::ecrire($chemin, $this->fabriquer($profil, $request)->output(), self::DISQUE_CV);
 
         $ancien = $profil->cv;
         $profil->update(['cv' => $chemin, 'cv_genere_le' => now()]);

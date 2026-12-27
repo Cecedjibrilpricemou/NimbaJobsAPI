@@ -84,10 +84,10 @@ class ReponsePetitBoulotController extends Controller
         // CV facultatif : fichier envoyé, ou copie du CV du profil si demandé
         $cv = null;
         if ($request->hasFile('cv')) {
-            $cv = $request->file('cv')->store('cvs', self::DISQUE);
+            $cv = \App\Support\Fichiers::enregistrer($request->file('cv'), 'cvs', self::DISQUE);
         } elseif ($request->boolean('cv_profil') && $profil->cv && Storage::disk(self::DISQUE)->exists($profil->cv)) {
             $cv = 'cvs/' . Str::random(40) . '.pdf';
-            Storage::disk(self::DISQUE)->copy($profil->cv, $cv);
+            \App\Support\Fichiers::copier($profil->cv, $cv, self::DISQUE);
         }
 
         try {

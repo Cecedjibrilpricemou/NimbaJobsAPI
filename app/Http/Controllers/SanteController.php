@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Fichiers;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -10,7 +11,8 @@ use Illuminate\Support\Facades\Schema;
  * Plus complet que /up (qui vérifie seulement que PHP répond) :
  *  - la base PostgreSQL répond ;
  *  - les emails ne s'accumulent pas : un code à 6 chiffres en attente depuis
- *    plus de 2 minutes signifie que le worker est arrêté.
+ *    plus de 2 minutes signifie que le worker est arrêté ;
+ *  - le disque des fichiers envoyés (CV, pièces) accepte une écriture.
  * 200 si tout va bien, 503 sinon. Aucune donnée sensible n'est renvoyée.
  */
 class SanteController extends Controller
@@ -19,7 +21,7 @@ class SanteController extends Controller
 
     public function __invoke()
     {
-        $controles = ['base' => 'ok', 'emails' => 'ok'];
+        $controles = ['base' => 'ok', 'emails' => 'ok', 'fichiers' => 'ok'];
 
         try {
             DB::select('select 1');
@@ -36,6 +38,10 @@ class SanteController extends Controller
             if ($enRetard) {
                 $controles['emails'] = 'en retard';
             }
+        }
+
+        if (!Fichiers::disqueInscriptible('local')) {
+            $controles['fichiers'] = 'en erreur';
         }
 
         $ok = !in_array(false, array_map(fn ($v) => $v === 'ok', $controles), true);
