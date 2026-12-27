@@ -15,7 +15,7 @@
             <p style="margin:0 0 12px;">{{ $ligne }}</p>
           @endforeach
           @if ($encadre)
-            <div style="margin:16px 0 0;padding:12px 16px;border-left:3px solid #e4ab00;background:#fdf8ea;border-radius:8px;">{{ $encadre }}</div>
+            <div style="margin:16px 0 0;padding:12px 16px;border-left:3px solid #e4ab00;background:#fdf8ea;border-radius:8px;white-space:pre-line;">{{ $encadre }}</div>
           @endif
           @if ($libelleBouton && $lien)
             <p style="margin:22px 0 0;text-align:center;">
