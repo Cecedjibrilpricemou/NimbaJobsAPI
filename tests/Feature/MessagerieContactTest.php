@@ -73,6 +73,13 @@ class MessagerieContactTest extends TestCase
     public function test_le_profil_doit_etre_connu(): void
     {
         $this->envoyer(['profil' => 'pirate'])->assertStatus(422)->assertJsonValidationErrors('profil');
+        $this->envoyer(['profil' => 'cabinet', 'email' => 'cabinet@exemple.com'])->assertCreated();
+        $this->assertSame('cabinet', Message::where('email', 'cabinet@exemple.com')->sole()->profil);
+    }
+
+    public function test_une_route_protegee_sans_session_repond_401_en_json_meme_sans_entete(): void
+    {
+        $this->get('/api/messages')->assertUnauthorized()->assertJsonStructure(['message']);
     }
 
     public function test_un_compte_connecte_est_rattache_au_message(): void

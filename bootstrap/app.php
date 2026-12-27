@@ -17,6 +17,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // API sans pages web : un visiteur sans session n'est jamais redirigé (pas de route « login »), il reçoit 401
+        $middleware->redirectGuestsTo(fn () => null);
+
         // Derrière le proxy de Dokploy (Traefik) : on lui fait confiance pour la
         // vraie IP du visiteur (limites de tentatives par IP) et le HTTPS.
         // Réseaux privés uniquement : le conteneur n'est jamais exposé directement.
@@ -35,6 +38,10 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // L'API répond toujours en JSON (avant : sans en-tête « Accept: application/json »,
+        // une route protégée sans session cherchait une page de connexion et renvoyait 500)
+        $exceptions->shouldRenderJsonWhen(fn (\Illuminate\Http\Request $request) => $request->is('api/*') || $request->expectsJson());
+
         // Surveillance des erreurs (Sentry) : rien n'est envoyé tant que
         // SENTRY_LARAVEL_DSN est vide (voir config/sentry.php).
         if (class_exists(\Sentry\Laravel\Integration::class)) {
