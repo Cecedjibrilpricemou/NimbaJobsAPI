@@ -100,8 +100,9 @@ class CabinetListeCourteTest extends TestCase
         $jeton = $this->lien();
         $this->getJson("/api/public/mandat-client/{$jeton}")->assertOk()
             ->assertJsonPath('presentations.0.candidat', 'Fanta Camara')->assertJsonPath('presentations.0.note_cabinet', 'Très bon contact client')
-            ->assertJsonPath('presentations.0.a_cv', true)->assertDontSee('fanta@candidat.test')->assertDontSee('620000000');
-        $this->get("/api/public/mandat-client/{$jeton}/presentations/{$pid}/cv")->assertOk();
+            ->assertJsonMissingPath('presentations.0.a_cv')->assertDontSee('fanta@candidat.test')->assertDontSee('620000000');
+        // Le CV (avec les coordonnées) n'est jamais téléchargeable par le client
+        $this->get("/api/public/mandat-client/{$jeton}/presentations/{$pid}/cv")->assertNotFound();
         $this->putJson("/api/public/mandat-client/{$jeton}/presentations/{$pid}", ['decision' => 'autre'])->assertStatus(422);
         $this->putJson("/api/public/mandat-client/{$jeton}/presentations/{$pid}", ['decision' => 'retenu', 'avis' => 'À rencontrer mardi'])
             ->assertOk()->assertJsonPath('presentation.statut', 'retenu');

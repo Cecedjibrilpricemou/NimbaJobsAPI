@@ -8,12 +8,12 @@ use App\Services\Historique;
 use App\Services\ListeCourte;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 /**
  * Lot C3 « Cabinets » : le client du cabinet voit la liste courte avec le lien reçu (sans compte)
- * et donne son avis. Il ne voit que les personnes qui ont donné leur accord, et jamais leurs contacts.
+ * et donne son avis. Il ne voit que les personnes qui ont donné leur accord, jamais leurs contacts
+ * ni leur CV (le CV contient les coordonnées : le cabinet le transmet lui-même s'il le souhaite).
  */
 class AvisClientController extends Controller
 {
@@ -30,18 +30,6 @@ class AvisClientController extends Controller
             'expire_le' => $mandat->lien_client_expire_le->toIso8601String(),
             'presentations' => $this->visibles($mandat)->map(fn (Presentation $p) => ListeCourte::pourClient($p))->values(),
         ]);
-    }
-
-    public function cv(string $jeton, int $id)
-    {
-        $mandat = $this->mandat($jeton);
-        if (!$mandat) return $this->invalide();
-        $p = $this->visibles($mandat)->firstWhere('id', $id);
-        $c = $p?->candidature;
-        if (!$p || !ListeCourte::pourClient($p)['a_cv'] || !Storage::disk('local')->exists($c->cv)) {
-            return response()->json(['message' => 'CV indisponible.'], 404);
-        }
-        return Storage::disk('local')->download($c->cv, 'CV-' . $mandat->reference() . "-{$p->id}.pdf");
     }
 
     public function avis(Request $request, string $jeton, int $id)
