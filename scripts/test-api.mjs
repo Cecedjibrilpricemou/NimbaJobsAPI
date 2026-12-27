@@ -1397,6 +1397,20 @@ console.log('--- Respect du candidat : date limite, clôture, alerte');
   colonneOk ? ok++ : ko++; console.log(`${colonneOk ? '✅' : '❌'} Back-office : réactivité de chaque entreprise`);
 }
 
+console.log('--- Lot C1 : compte cabinet et mandats');
+check('Mandats avant le compte cabinet -> refusé', await call('GET', '/entreprise/me/mandats', { token: tEnt }), 403);
+check('Activer le compte cabinet', await call('PUT', '/entreprise/me/cabinet', { token: tEnt, body: { actif: true } }), 200);
+const mandatC1 = check('Créer un mandat (nouveau client)', await call('POST', '/entreprise/me/mandats', { token: tEnt,
+  body: { nouveau_client: 'Client de test', poste: 'Comptable', nombre_postes: 2, type_contrat: 'cdi' } }), 201);
+const idMandat = mandatC1.body?.mandat?.id;
+const mandatOk = mandatC1.body?.mandat?.reference === 'M-1' && mandatC1.body?.mandat?.client?.nom === 'Client de test' && mandatC1.body?.mandat?.statut === 'ouvert';
+mandatOk ? ok++ : ko++; console.log(`${mandatOk ? '✅' : '❌'} Mandat : référence M-1, client créé, statut ouvert`);
+check('Mandat pourvu', await call('PUT', `/entreprise/me/mandats/${idMandat}`, { token: tEnt, body: { statut: 'pourvu' } }), 200);
+const listeMandats = check('Liste des mandats', await call('GET', '/entreprise/me/mandats', { token: tEnt }), 200);
+const listeOk = listeMandats.body?.mandats?.length === 1 && listeMandats.body?.clients?.length >= 1;
+listeOk ? ok++ : ko++; console.log(`${listeOk ? '✅' : '❌'} Liste : le mandat et ses clients`);
+check('Étudiant -> mandats refusé', await call('GET', '/entreprise/me/mandats', { token: tEtu }), 403);
+
 console.log('--- Données personnelles : export et suppression du compte');
 const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);
 const expOk = expEtu.body?.compte?.email === etu.email && expEtu.body?.compte?.conditions_acceptees?.version

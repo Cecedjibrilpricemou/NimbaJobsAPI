@@ -357,6 +357,14 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::post('entreprise/me/membres/{id}/retirer', [\App\Http\Controllers\MembreController::class, 'retirer'])->whereNumber('id')->name('membres.retirer');
         Route::get('entreprise/me/membres/{id}/passation', [\App\Http\Controllers\MembreController::class, 'passation'])->whereNumber('id')->name('membres.passation');
         Route::put('entreprise/me/membres/{id}/lecture-seule', [\App\Http\Controllers\MembreController::class, 'lectureSeule'])->whereNumber('id')->name('membres.lecture_seule');
+        // Lot C1 : compte cabinet et mandats des clients (droit « mandats », compte cabinet vérifié par le contrôleur)
+        Route::put('entreprise/me/cabinet', [\App\Http\Controllers\MandatController::class, 'activer'])->middleware('throttle:20,60')->name('entreprise.cabinet');
+        Route::get('entreprise/me/mandats', [\App\Http\Controllers\MandatController::class, 'index'])->name('mandats.index');
+        Route::get('entreprise/me/mandats/{id}', [\App\Http\Controllers\MandatController::class, 'show'])->whereNumber('id')->name('mandats.show');
+        Route::middleware('throttle:240,60,mandats')->group(function () {
+            Route::post('entreprise/me/mandats', [\App\Http\Controllers\MandatController::class, 'store'])->name('mandats.creer');
+            Route::put('entreprise/me/mandats/{id}', [\App\Http\Controllers\MandatController::class, 'update'])->whereNumber('id')->name('mandats.modifier');
+        });
         // Lot 8.1 : NimbaJobs Bureau, clients et dossiers (droits « bureau » / « bureau_gerer »)
         Route::prefix('bureau')->group(function () {
             Route::get('clients', [\App\Http\Controllers\BureauClientController::class, 'index'])->name('bureau.clients');
