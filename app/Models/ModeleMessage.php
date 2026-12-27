@@ -15,7 +15,7 @@ class ModeleMessage extends Model
     public const STATUTS = ['entretien', 'acceptee', 'refusee'];
     public const VARIABLES = ['prenom', 'offre', 'entreprise'];
     /** Nombre de modèles selon la formule */
-    public const LIMITES = ['gratuit' => 3, 'pro' => 20, 'entreprise' => 20];
+    public const LIMITES = ['gratuit' => 3, 'pro' => 20, 'entreprise' => 20, 'cabinet' => 30];
 
     protected $fillable = ['entreprise_id', 'nom', 'statut', 'texte'];
 }

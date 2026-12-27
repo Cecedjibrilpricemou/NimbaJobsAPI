@@ -15,7 +15,7 @@ class Cvtheque
 {
     public const PAR_PAGE = 20;
     /** Contacts par période de 30 jours, selon le pass */
-    public const QUOTAS = ['pro' => 30, 'entreprise' => 100];
+    public const QUOTAS = ['pro' => 30, 'entreprise' => 100, 'cabinet' => 200];
     /** Une même entreprise ne recontacte pas la même personne avant 30 jours */
     public const JOURS_ENTRE_CONTACTS = 30;
     public const MESSAGE_MIN = 20;

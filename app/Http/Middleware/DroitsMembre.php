@@ -64,6 +64,7 @@ class DroitsMembre
         // Lot C3 : liste courte et lien d'avis du client
         'mandats.presentations.ajouter' => 'mandats', 'mandats.presentations.retirer' => 'mandats',
         'mandats.lien.creer' => 'mandats', 'mandats.lien.desactiver' => 'mandats',
+        'mandats.tableau' => 'mandats', // Lot C4
         'bureau.modeles.creer' => 'bureau_gerer', 'bureau.modeles.modifier' => 'bureau_gerer', 'bureau.modeles.supprimer' => 'bureau_gerer',
     ];
 

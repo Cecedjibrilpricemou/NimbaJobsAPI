@@ -63,6 +63,14 @@ class MandatController extends Controller
         ]);
     }
 
+    /** Lot C4 : tableau de bord du cabinet (avancement, échéances, avis des clients) */
+    public function tableau()
+    {
+        $entreprise = Auth::user()->entreprise;
+        if ($refus = Cabinet::refus($entreprise)) return $this->refus($refus);
+        return response()->json(Cabinet::tableau($entreprise, collect(Bureau::equipe($entreprise))->keyBy('id')));
+    }
+
     public function show(int $id)
     {
         $entreprise = Auth::user()->entreprise;
