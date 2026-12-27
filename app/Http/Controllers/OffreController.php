@@ -49,6 +49,7 @@ public function index()
         ->get();
 
     $offres->each->rafraichirStatut();
+    $offres->each->pourPublic();
     // Lot 3.2 : offres « À la une » en tête (ordre stable : les plus récentes ensuite)
     $offres = $offres->sortBy(fn ($o) => $o->estALaUne() ? 0 : 1)->values();
 
@@ -454,6 +455,7 @@ public function toutesLesOffresPaginees(Request $request)
         ->orderByRaw('CASE WHEN a_la_une_jusqu_au > ? AND cloturee_le IS NULL THEN 0 ELSE 1 END', [now()])
         ->latest()->paginate(4);
     $offres->getCollection()->each->rafraichirStatut(); // statut à jour, sans écriture
+    $offres->getCollection()->each->pourPublic();
 
     return response()->json($offres);
 }
@@ -473,6 +475,7 @@ public function publique(string $id)
     }
 
     $offre->rafraichirStatut();
+    $offre->pourPublic();
     $offre->entreprise?->makeHidden('statut');
 
     return response()->json([...$offre->toArray(), 'entreprise_nom' => $offre->nomRecruteur(), 'publie_par' => $offre->auteurPublic(),
@@ -498,6 +501,7 @@ public function entreprisePublique(string $id)
         ->where(fn ($q) => $q->where('type', '!=', Offre::TYPE_PETIT_BOULOT)->orWhere('debut_le', '>', now()))
         ->latest()->get();
     $offres->each->rafraichirStatut();
+    $offres->each->pourPublic();
 
     return response()->json([
         'entreprise' => $entreprise,
