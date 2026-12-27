@@ -7,7 +7,8 @@
 #
 # Sur chaque pull request et chaque push vers develop ou main :
 #   1. qualite   : syntaxe PHP + dépendances vulnérables (composer audit)
-#   2. tests     : PostgreSQL 16 de test, migrations, API démarrée, 160+ tests
+#   2. tests     : PostgreSQL 16 de test, tests unitaires et fonctionnels
+#                  (phpunit, base séparée), migrations, API démarrée, tests
 #                  de bout en bout (scripts/test-api.mjs)
 #   3. securite  : Semgrep (failles dans le code) + Gitleaks (secrets commités)
 #   4. sonarqube : analyse et "quality gate" (si SONAR_TOKEN est configuré)
@@ -107,6 +108,19 @@ jobs:
           php artisan key:generate --force
           php artisan jwt:secret --force
           php artisan migrate --force
+      - name: Tests unitaires et fonctionnels (phpunit)
+        # Base à part : phpunit la vide à chaque test, celle des tests de bout en bout reste intacte.
+        # Les variables ci-dessous passent avant celles de phpunit.xml (SQLite ne gère pas toutes les migrations).
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: gestion_stage_unit
+          DB_USERNAME: gestion_stage
+          DB_PASSWORD: ci-mot-de-passe
+        run: |
+          php -r '$p = new PDO("pgsql:host=127.0.0.1;port=5432;dbname=gestion_stage_test", "gestion_stage", "ci-mot-de-passe"); $p->exec("CREATE DATABASE gestion_stage_unit");'
+          php artisan test
       - name: Démarrage de l'API
         run: |
           cd public
