@@ -44,6 +44,7 @@ class Bureau
         'gratuit' => 200 * 1024 * 1024,
         'pro' => 2 * 1024 * 1024 * 1024,
         'entreprise' => 10 * 1024 * 1024 * 1024,
+        'cabinet' => 10 * 1024 * 1024 * 1024,
     ];
 
     public static function stockageLimite(Entreprise $entreprise): int
@@ -68,7 +69,7 @@ class Bureau
         if (self::stockageUtilise($entreprise) + $taille <= self::stockageLimite($entreprise)) {
             return null;
         }
-        return Premium::formule($entreprise) === 'entreprise'
+        return in_array(Premium::formule($entreprise), ['entreprise', 'cabinet'], true)
             ? 'L\'espace de stockage est plein. Videz la corbeille pour libérer de la place.'
             : 'L\'espace de stockage est plein. Videz la corbeille, ou prenez un pass pour avoir plus d\'espace.';
     }

@@ -30,7 +30,9 @@ use Illuminate\Support\Facades\Mail;
 class Premium
 {
     public const LIMITE_GRATUIT = 3;
-    public const FORMULES = ['pro', 'entreprise'];
+    public const FORMULES = ['pro', 'entreprise', 'cabinet'];
+    /** Lot C4 : formules affichées sur le site public (le Pass Cabinet est réservé aux comptes cabinet) */
+    public const FORMULES_PUBLIQUES = ['pro', 'entreprise'];
     public const DUREES = [6, 12];
     public const VALIDITE_CREDITS_MOIS = 12;
     /** Crédits pour publier une offre au-delà des 3 gratuites */
@@ -45,10 +47,10 @@ class Premium
     public static function abonnementEnCours(Entreprise $entreprise): ?Abonnement
     {
         return $entreprise->abonnements()->enCours()
-            ->orderByRaw("CASE formule WHEN 'entreprise' THEN 0 ELSE 1 END")->orderByDesc('fin_le')->first();
+            ->orderByRaw("CASE formule WHEN 'cabinet' THEN 0 WHEN 'entreprise' THEN 1 ELSE 2 END")->orderByDesc('fin_le')->first();
     }
 
-    /** gratuit | pro | entreprise */
+    /** gratuit | pro | entreprise | cabinet */
     public static function formule(Entreprise $entreprise): string
     {
         return self::abonnementEnCours($entreprise)?->formule ?? 'gratuit';
@@ -152,6 +154,16 @@ class Premium
      | Tarifs (réglés par l'admin dans Paramètres)
      * ------------------------------------------------------------------ */
 
+    /** Lot C4 : le Pass Cabinet n'est proposé qu'aux comptes cabinet */
+    public static function tarifsPour(Entreprise $entreprise): array
+    {
+        $t = self::tarifs();
+        if (!$entreprise->cabinet) {
+            $t['pass'] = array_values(array_filter($t['pass'], fn ($p) => $p['formule'] !== 'cabinet'));
+        }
+        return $t;
+    }
+
     public static function tarifs(): array
     {
         $p = ParametresSite::tous();
@@ -195,8 +207,8 @@ class Premium
             'modeles_messages' => \App\Models\ModeleMessage::LIMITES[$formule],
         ];
         return [
-            'formules' => array_map($avantages, ['gratuit', ...self::FORMULES]),
-            'pass' => $t['pass'],
+            'formules' => array_map($avantages, ['gratuit', ...self::FORMULES_PUBLIQUES]),
+            'pass' => array_values(array_filter($t['pass'], fn ($p) => in_array($p['formule'], self::FORMULES_PUBLIQUES, true))),
             'packs' => $t['packs'],
             'devise' => $t['devise'],
             'validite_credits_mois' => $t['validite_credits_mois'],

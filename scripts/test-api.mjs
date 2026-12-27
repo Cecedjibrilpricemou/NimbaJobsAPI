@@ -1463,6 +1463,18 @@ console.log('--- Lot C3 : liste courte, accord du candidat, avis du client');
   check('Supprimer l\'offre du mandat', await call('DELETE', `/offre/${idOC3}`, { token: tEnt }), 200);
 }
 
+console.log('--- Lot C4 : tableau du cabinet, Pass Cabinet');
+{
+  const tab = check('Tableau de bord du cabinet', await call('GET', '/entreprise/me/cabinet/tableau', { token: tEnt }), 200);
+  const tabOk = Number.isInteger(tab.body?.compteurs?.mandats_en_cours) && Array.isArray(tab.body?.echeances) && Array.isArray(tab.body?.derniers_avis)
+    && tab.body?.compteurs?.a_rencontrer >= 0;
+  tabOk ? ok++ : ko++; console.log(`${tabOk ? '✅' : '❌'} Tableau : compteurs, échéances et derniers avis`);
+  check('Étudiant -> tableau du cabinet refusé', await call('GET', '/entreprise/me/cabinet/tableau', { token: tEtu }), 403);
+  const pub = await call('GET', '/public/tarifs');
+  const sansCabinet = !(pub.body?.formules ?? []).some((f) => f.formule === 'cabinet') && !(pub.body?.pass ?? []).some((p) => p.formule === 'cabinet');
+  sansCabinet ? ok++ : ko++; console.log(`${sansCabinet ? '✅' : '❌'} Site public : pas de Pass Cabinet`);
+}
+
 console.log('--- Données personnelles : export et suppression du compte');
 const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);
 const expOk = expEtu.body?.compte?.email === etu.email && expEtu.body?.compte?.conditions_acceptees?.version

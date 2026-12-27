@@ -17,7 +17,7 @@ class AbonnementController extends Controller
     public function show()
     {
         $entreprise = Auth::user()->entreprise;
-        return response()->json([...Premium::etat($entreprise), 'tarifs' => Premium::tarifs()]);
+        return response()->json([...Premium::etat($entreprise), 'tarifs' => Premium::tarifsPour($entreprise)]);
     }
 
     public function demander(Request $request)
@@ -29,6 +29,9 @@ class AbonnementController extends Controller
             'duree_mois' => ['required_if:objet,pass', 'nullable', 'integer', Rule::in(Premium::DUREES)],
             'credits' => ['required_if:objet,credits', 'nullable', 'integer', 'min:1'],
         ]);
+        if (($choix['formule'] ?? null) === 'cabinet' && $choix['objet'] === 'pass' && !$entreprise->cabinet) {
+            return response()->json(['message' => 'Le Pass Cabinet est réservé aux comptes cabinet. Activez le compte cabinet dans les paramètres.'], 422);
+        }
         $enCours = DemandePaiement::where('entreprise_id', $entreprise->id)->whereIn('statut', DemandePaiement::EN_COURS)->count();
         if ($enCours >= Premium::DEMANDES_MAX) {
             return response()->json(['message' => 'Vous avez déjà ' . Premium::DEMANDES_MAX . ' demandes en cours. Payez-les ou annulez-en une avant d\'en créer une autre.'], 422);

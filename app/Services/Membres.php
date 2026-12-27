@@ -47,7 +47,7 @@ class Membres
     ];
 
     /** Membres autorisés en plus du propriétaire, selon la formule */
-    public const LIMITES = ['gratuit' => 1, 'pro' => 5, 'entreprise' => 20];
+    public const LIMITES = ['gratuit' => 1, 'pro' => 5, 'entreprise' => 20, 'cabinet' => 30];
 
     public const JOURS_INVITATION = 7;
 

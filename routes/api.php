@@ -372,6 +372,8 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         // Lot C1 : compte cabinet et mandats des clients (droit « mandats », compte cabinet vérifié par le contrôleur)
         Route::put('entreprise/me/cabinet', [\App\Http\Controllers\MandatController::class, 'activer'])->middleware('throttle:20,60')->name('entreprise.cabinet');
         Route::get('entreprise/me/mandats', [\App\Http\Controllers\MandatController::class, 'index'])->name('mandats.index');
+        // Lot C4 : tableau de bord du cabinet
+        Route::get('entreprise/me/cabinet/tableau', [\App\Http\Controllers\MandatController::class, 'tableau'])->name('mandats.tableau');
         Route::get('entreprise/me/mandats/{id}', [\App\Http\Controllers\MandatController::class, 'show'])->whereNumber('id')->name('mandats.show');
         Route::middleware('throttle:240,60,mandats')->group(function () {
             Route::post('entreprise/me/mandats', [\App\Http\Controllers\MandatController::class, 'store'])->name('mandats.creer');
