@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Mail;
 /**
  * Lot C3 « Cabinets » : liste courte d'un mandat.
  * Règle : aucun profil n'est montré au client sans l'accord de la personne candidate.
- * Le client voit le parcours et le CV, jamais les contacts : il passe par le cabinet.
+ * Le client voit le niveau d'études, les compétences et la note du cabinet, jamais le CV ni les contacts : il passe par le cabinet.
  * Une candidature « CV anonyme » reste anonyme pour le client aussi.
  */
 class ListeCourte
@@ -73,7 +73,6 @@ class ListeCourte
             'niveau_etude' => $profil?->niveau_etude,
             'competences' => array_slice(array_values(array_filter((array) ($profil?->competences ?? []), 'is_string')), 0, 12),
             'note_cabinet' => $p->note_cabinet,
-            'a_cv' => !$anonyme && $c && $c->cv_est_fichier,
             'statut' => $p->statut,
             'avis_client' => $p->avis_client,
             'decision_le' => $p->decision_le?->toIso8601String(),
@@ -133,7 +132,7 @@ class ListeCourte
                 $prenom ? "Bonjour {$prenom}" : 'Bonjour',
                 'Un cabinet souhaite présenter votre candidature',
                 ["{$p->entreprise->nom_entreprise} souhaite présenter votre candidature « {$offre?->titre} » à {$client}.",
-                 'Votre profil et votre CV ne seront montrés qu\'avec votre accord. Vos contacts restent chez le cabinet.',
+                 'Votre profil (niveau d\'études, compétences) ne sera montré qu\'avec votre accord. Votre CV et vos contacts restent chez le cabinet.',
                  'Vous pouvez répondre depuis votre espace candidat, et retirer votre accord plus tard.'],
                 ParametresSite::tous()['nom_plateforme'] ?? config('app.name'), 'Candidature',
                 'Répondre', rtrim((string) config('app.front_url'), '/') . '/dashboardetudiant/presentations',

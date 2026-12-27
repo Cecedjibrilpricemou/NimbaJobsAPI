@@ -64,8 +64,6 @@ Route::prefix('public/depot/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->gr
 // Lot C3 : le client d'un cabinet voit la liste courte et donne son avis (lien sans compte)
 Route::prefix('public/mandat-client/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->group(function () {
     Route::get('/', [\App\Http\Controllers\AvisClientController::class, 'show'])->middleware('throttle:60,1,mandat-client')->name('public.mandat_client.show');
-    Route::get('presentations/{id}/cv', [\App\Http\Controllers\AvisClientController::class, 'cv'])->whereNumber('id')
-        ->middleware('throttle:30,1,mandat-client-cv')->name('public.mandat_client.cv');
     Route::put('presentations/{id}', [\App\Http\Controllers\AvisClientController::class, 'avis'])->whereNumber('id')
         ->middleware('throttle:60,10,mandat-client-avis')->name('public.mandat_client.avis');
 });
