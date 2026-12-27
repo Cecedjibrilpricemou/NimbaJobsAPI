@@ -178,6 +178,12 @@ public function index()
         $avecCredit = $verdict['credit'];
     }
 
+    // Lot C2 : offre d'un cabinet rattachée au mandat d'un client (client confidentiel possible)
+    $lienMandat = \App\Services\Cabinet::lienOffre($request, $entreprise);
+    if (is_string($lienMandat)) {
+        return response()->json(['message' => $lienMandat, 'errors' => ['mandat_id' => [$lienMandat]]], 422);
+    }
+
     $offre = Offre::create([
         'titre' => $validatedData['titre'],
         'description' => $validatedData['description'],
@@ -205,6 +211,9 @@ public function index()
         'experience' => $validatedData['experience'] ?? null,
         'cv_anonyme' => $entreprise !== null && $request->boolean('cv_anonyme'),
     ]);
+    if ($lienMandat) {
+        $offre->forceFill($lienMandat)->save();
+    }
 
     if ($avecCredit) {
         if (!\App\Services\Premium::consommer($entreprise, \App\Services\Premium::CREDITS_OFFRE, 'offre', $offre)) {
@@ -353,6 +362,12 @@ public function index()
                 }
             }
 
+            // Lot C2 : mandat du client et « client confidentiel » (vérifié avant tout crédit consommé)
+            $lienMandat = \App\Services\Cabinet::lienOffre($request, $offre->entreprise, $offre);
+            if (is_string($lienMandat)) {
+                return response()->json(['message' => $lienMandat, 'errors' => ['mandat_id' => [$lienMandat]]], 422);
+            }
+
             // Lot 3.1 : rouvrir une offre terminée compte comme une offre ouverte de plus
             $avecCredit = false;
             $entrepriseOffre = $offre->entreprise;
@@ -370,6 +385,9 @@ public function index()
             }
 
             $offre->update($validatedData);
+            if ($lienMandat) {
+                $offre->forceFill($lienMandat)->save();
+            }
             if ($avecCredit) {
                 $offre->forceFill(['credit_utilise' => true])->save();
             }

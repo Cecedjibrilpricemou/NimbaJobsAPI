@@ -61,6 +61,14 @@ Route::prefix('public/depot/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->gr
 
 // Lot 4.1 : invitation d'un membre d'entreprise (lien reçu par email, sans connexion)
 // Compteurs à part (préfixe) : sinon ils s'ajoutent à ceux des autres routes publiques de la même adresse IP
+// Lot C3 : le client d'un cabinet voit la liste courte et donne son avis (lien sans compte)
+Route::prefix('public/mandat-client/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\AvisClientController::class, 'show'])->middleware('throttle:60,1,mandat-client')->name('public.mandat_client.show');
+    Route::get('presentations/{id}/cv', [\App\Http\Controllers\AvisClientController::class, 'cv'])->whereNumber('id')
+        ->middleware('throttle:30,1,mandat-client-cv')->name('public.mandat_client.cv');
+    Route::put('presentations/{id}', [\App\Http\Controllers\AvisClientController::class, 'avis'])->whereNumber('id')
+        ->middleware('throttle:60,10,mandat-client-avis')->name('public.mandat_client.avis');
+});
 Route::middleware('throttle:30,1,invitation')->prefix('public/invitations/{jeton}')->where(['jeton' => '[A-Za-z0-9]{48}'])->group(function () {
     Route::get('/', [\App\Http\Controllers\MembreController::class, 'invitation'])->name('public.invitation.show');
     Route::post('/', [\App\Http\Controllers\MembreController::class, 'accepter'])->middleware('throttle:10,1,invitation-accepter')->name('public.invitation.accepter');
@@ -237,6 +245,10 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::delete('etablissement', [\App\Http\Controllers\EtablissementController::class, 'detacher'])->name('etudiant.etablissement.detacher');
         Route::post('postuler', [CandidatureController::class, 'postuler'])->name('etudiant.postuler');
         Route::get('mes-candidatures', [CandidatureController::class, 'show'])->name('etudiant.candidatures');
+        // Lot C3 : accord pour être présenté·e au client d'un cabinet
+        Route::get('presentations', [\App\Http\Controllers\PresentationController::class, 'mesPresentations'])->name('etudiant.presentations');
+        Route::put('presentations/{id}', [\App\Http\Controllers\PresentationController::class, 'repondre'])->whereNumber('id')
+            ->middleware('throttle:30,60,presentation-accord')->name('etudiant.presentations.repondre');
         // Lot 7.1 : expériences vérifiées (masquer ou afficher, jamais modifier)
         Route::get('experiences-verifiees', [\App\Http\Controllers\ExperienceVerifieeController::class, 'index'])->name('etudiant.experiences');
         Route::put('experiences-verifiees/{id}', [\App\Http\Controllers\ExperienceVerifieeController::class, 'masquer'])->whereNumber('id')->name('etudiant.experiences.masquer');
@@ -357,6 +369,20 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::post('entreprise/me/membres/{id}/retirer', [\App\Http\Controllers\MembreController::class, 'retirer'])->whereNumber('id')->name('membres.retirer');
         Route::get('entreprise/me/membres/{id}/passation', [\App\Http\Controllers\MembreController::class, 'passation'])->whereNumber('id')->name('membres.passation');
         Route::put('entreprise/me/membres/{id}/lecture-seule', [\App\Http\Controllers\MembreController::class, 'lectureSeule'])->whereNumber('id')->name('membres.lecture_seule');
+        // Lot C1 : compte cabinet et mandats des clients (droit « mandats », compte cabinet vérifié par le contrôleur)
+        Route::put('entreprise/me/cabinet', [\App\Http\Controllers\MandatController::class, 'activer'])->middleware('throttle:20,60')->name('entreprise.cabinet');
+        Route::get('entreprise/me/mandats', [\App\Http\Controllers\MandatController::class, 'index'])->name('mandats.index');
+        Route::get('entreprise/me/mandats/{id}', [\App\Http\Controllers\MandatController::class, 'show'])->whereNumber('id')->name('mandats.show');
+        Route::middleware('throttle:240,60,mandats')->group(function () {
+            Route::post('entreprise/me/mandats', [\App\Http\Controllers\MandatController::class, 'store'])->name('mandats.creer');
+            Route::put('entreprise/me/mandats/{id}', [\App\Http\Controllers\MandatController::class, 'update'])->whereNumber('id')->name('mandats.modifier');
+            // Lot C3 : liste courte (accord de la personne candidate) et lien d'avis du client
+            Route::post('entreprise/me/mandats/{id}/presentations', [\App\Http\Controllers\PresentationController::class, 'ajouter'])->whereNumber('id')->name('mandats.presentations.ajouter');
+            Route::delete('entreprise/me/mandats/{id}/presentations/{presentationId}', [\App\Http\Controllers\PresentationController::class, 'retirer'])
+                ->whereNumber(['id', 'presentationId'])->name('mandats.presentations.retirer');
+            Route::post('entreprise/me/mandats/{id}/lien-client', [\App\Http\Controllers\PresentationController::class, 'creerLien'])->whereNumber('id')->name('mandats.lien.creer');
+            Route::delete('entreprise/me/mandats/{id}/lien-client', [\App\Http\Controllers\PresentationController::class, 'desactiverLien'])->whereNumber('id')->name('mandats.lien.desactiver');
+        });
         // Lot 8.1 : NimbaJobs Bureau, clients et dossiers (droits « bureau » / « bureau_gerer »)
         Route::prefix('bureau')->group(function () {
             Route::get('clients', [\App\Http\Controllers\BureauClientController::class, 'index'])->name('bureau.clients');

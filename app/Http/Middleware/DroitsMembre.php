@@ -58,6 +58,12 @@ class DroitsMembre
         'bureau.taches.creer' => 'bureau_gerer', 'bureau.taches.modifier' => 'bureau_gerer', 'bureau.taches.supprimer' => 'bureau_gerer',
         // Lot 9 : chacun déclare ses absences (le contrôleur vérifie le droit « membres » pour les autres) ; tableau du patron
         'bureau.absences' => 'bureau', 'bureau.absences.declarer' => 'bureau', 'bureau.absences.annuler' => 'bureau', 'bureau.tableau' => 'membres',
+        // Lot C1 : cabinet (le passage en compte cabinet = profil de l'entreprise)
+        'entreprise.cabinet' => 'profil',
+        'mandats.index' => 'mandats', 'mandats.show' => 'mandats', 'mandats.creer' => 'mandats', 'mandats.modifier' => 'mandats',
+        // Lot C3 : liste courte et lien d'avis du client
+        'mandats.presentations.ajouter' => 'mandats', 'mandats.presentations.retirer' => 'mandats',
+        'mandats.lien.creer' => 'mandats', 'mandats.lien.desactiver' => 'mandats',
         'bureau.modeles.creer' => 'bureau_gerer', 'bureau.modeles.modifier' => 'bureau_gerer', 'bureau.modeles.supprimer' => 'bureau_gerer',
     ];
 

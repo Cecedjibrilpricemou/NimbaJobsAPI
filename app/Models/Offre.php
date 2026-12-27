@@ -177,13 +177,13 @@ class Offre extends Model
      * Détails internes de la vérification : visibles de l'admin seulement
      * (le motif d'une détection ne doit pas apprendre aux fraudeurs quels mots éviter).
      */
-    protected $hidden = ['moderation_motif', 'signaux_acceptes', 'moderation_decide_par', 'auteur'];
+    protected $hidden = ['moderation_motif', 'signaux_acceptes', 'moderation_decide_par', 'auteur', 'mandat'];
 
     /** Lot 2.1 : état des candidatures, calculé pour le front */
-    protected $appends = ['candidatures_closes', 'limite_candidature', 'a_la_une'];
+    protected $appends = ['candidatures_closes', 'limite_candidature', 'a_la_une', 'pour_client'];
 
     /** Valeur par défaut aussi en mémoire (sinon null juste après un create) */
-    protected $attributes = ['moderation' => self::MODERATION_PUBLIEE];
+    protected $attributes = ['moderation' => self::MODERATION_PUBLIEE, 'client_confidentiel' => false];
 
     protected $fillable = [
         'entreprise_id',
@@ -231,6 +231,7 @@ class Offre extends Model
             'date_limite_candidature' => 'date:Y-m-d',
             'cloturee_le' => 'datetime',
             'cv_anonyme' => 'boolean',
+            'client_confidentiel' => 'boolean', // lot C2 : le nom du client n'est jamais montré
             'a_la_une_jusqu_au' => 'datetime',
             'cloture_notifiee_le' => 'datetime',
             'salaire'    => 'decimal:2',
@@ -247,6 +248,28 @@ class Offre extends Model
     public function entreprise(): BelongsTo
     {
         return $this->belongsTo(Entreprise::class);
+    }
+
+    /** Lot C2 : mandat du cabinet (le besoin d'un client) */
+    public function mandat(): BelongsTo
+    {
+        return $this->belongsTo(Mandat::class);
+    }
+
+    /**
+     * Lot C2 : pour quel client le cabinet recrute, tel que le public le voit.
+     * null sans mandat ; jamais de nom si le client est confidentiel.
+     */
+    public function getPourClientAttribute(): ?array
+    {
+        if (!$this->mandat_id) {
+            return null;
+        }
+        if ($this->client_confidentiel) {
+            return ['confidentiel' => true, 'nom' => null];
+        }
+        $nom = $this->mandat?->client?->nom;
+        return $nom ? ['confidentiel' => false, 'nom' => $nom] : null;
     }
 
     /** Lot A3.2 : particulier qui a publié le petit boulot (caché dans le JSON, voir auteurPublic) */
@@ -289,7 +312,8 @@ class Offre extends Model
     }
 
     /** Relations à charger pour afficher auteurPublic() sans requête en plus */
-    public const AVEC_AUTEUR = ['auteur:id,bloque_le', 'auteur.profile:id,user_id,prenom,nom,ville'];
+    // Lot C2 : mandat et client chargés d'avance pour « pour_client » (sans requête par offre)
+    public const AVEC_AUTEUR = ['auteur:id,bloque_le', 'auteur.profile:id,user_id,prenom,nom,ville', 'mandat:id,client_id', 'mandat.client:id,nom'];
 
     /** Lot 11.1 : vues de la page publique, un compteur par jour */
     public function vues(): HasMany

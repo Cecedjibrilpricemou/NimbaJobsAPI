@@ -36,11 +36,13 @@ class Membres
         // Lot 8.1 : NimbaJobs Bureau
         'bureau' => 'Bureau : voir les clients et les dossiers',
         'bureau_gerer' => 'Bureau : gérer les clients et les dossiers',
+        // Lot C1 : comptes cabinet seulement (recrutement pour des clients)
+        'mandats' => 'Cabinet : gérer les mandats des clients',
     ];
 
     public const ROLES = [
-        'administrateur' => ['libelle' => 'Administrateur', 'permissions' => ['offres', 'candidatures', 'decider', 'stages', 'profil', 'membres', 'historique', 'bureau', 'bureau_gerer']],
-        'recruteur' => ['libelle' => 'Recruteur', 'permissions' => ['offres', 'candidatures', 'decider']],
+        'administrateur' => ['libelle' => 'Administrateur', 'permissions' => ['offres', 'candidatures', 'decider', 'stages', 'profil', 'membres', 'historique', 'bureau', 'bureau_gerer', 'mandats']],
+        'recruteur' => ['libelle' => 'Recruteur', 'permissions' => ['offres', 'candidatures', 'decider', 'mandats']],
         'lecteur' => ['libelle' => 'Lecteur', 'permissions' => ['candidatures', 'bureau']],
     ];
 
@@ -114,7 +116,8 @@ class Membres
         if (in_array('abonnement', $permissions, true)) {
             return "Seul le propriétaire du compte peut donner « Gérer l'abonnement et les paiements ».";
         }
-        if (array_diff($permissions, $droits['permissions'])) {
+        // Lot C1 : « mandats » ne compte que pour un compte cabinet
+        if (array_diff(self::visibles($permissions, $auteur->entreprise), $droits['permissions'])) {
             return 'Vous ne pouvez pas donner plus de droits que les vôtres.';
         }
         return null;
@@ -195,12 +198,13 @@ class Membres
         $membre = $user->membreActif();
         if (!$membre) {
             return ['proprietaire' => true, 'role' => 'proprietaire', 'libelle_role' => 'Propriétaire',
-                'permissions' => array_keys(self::PERMISSIONS), 'lecture_seule' => false, 'entreprise' => $entreprise?->nom_entreprise];
+                'permissions' => self::visibles(array_keys(self::PERMISSIONS), $entreprise), 'lecture_seule' => false, 'entreprise' => $entreprise?->nom_entreprise,
+                'cabinet' => (bool) $entreprise?->cabinet];
         }
         $role = self::role($membre->entreprise_id, $membre->role);
         return ['proprietaire' => false, 'role' => $membre->role, 'libelle_role' => $role['libelle'] ?? 'Rôle supprimé',
-            'permissions' => $role['permissions'] ?? [], 'lecture_seule' => self::enLectureSeule($membre),
-            'entreprise' => $entreprise?->nom_entreprise];
+            'permissions' => self::visibles($role['permissions'] ?? [], $entreprise), 'lecture_seule' => self::enLectureSeule($membre),
+            'entreprise' => $entreprise?->nom_entreprise, 'cabinet' => (bool) $entreprise?->cabinet];
     }
 
     public static function peut(User $user, string $permission): bool
@@ -250,12 +254,19 @@ class Membres
             'limite' => self::limite($entreprise),
             'places_utilisees' => self::placesUtilisees($entreprise),
             'formule' => Premium::formule($entreprise),
-            'roles' => collect($roles)->map(fn ($r, $cle) => ['valeur' => $cle, 'libelle' => $r['libelle'], 'permissions' => $r['permissions'],
+            'roles' => collect($roles)->map(fn ($r, $cle) => ['valeur' => $cle, 'libelle' => $r['libelle'], 'permissions' => self::visibles($r['permissions'], $entreprise),
                 'personnalise' => $r['personnalise'], 'id' => $r['id'] ?? null,
                 'utilise_par' => $r['personnalise'] ? self::utilisations($entreprise, $cle) : null])->values(),
             'max_roles' => self::MAX_ROLES,
-            'permissions' => collect(self::PERMISSIONS)->map(fn ($l, $cle) => ['valeur' => $cle, 'libelle' => $l])->values(),
+            'permissions' => collect(self::PERMISSIONS)->only(self::visibles(array_keys(self::PERMISSIONS), $entreprise))
+                ->map(fn ($l, $cle) => ['valeur' => $cle, 'libelle' => $l])->values(),
         ];
+    }
+
+    /** Lot C1 : la permission « mandats » n'existe que pour un compte cabinet */
+    public static function visibles(array $permissions, ?Entreprise $entreprise): array
+    {
+        return $entreprise?->cabinet ? array_values($permissions) : array_values(array_diff($permissions, ['mandats']));
     }
 
     /** Invite une personne ; renvoie le membre, ou un message d'erreur */

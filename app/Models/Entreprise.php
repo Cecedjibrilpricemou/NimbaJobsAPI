@@ -40,6 +40,7 @@ class Entreprise extends Model
             'decide_le' => 'datetime',
             'soumis_le' => 'datetime',
             'rappel_reponses_le' => 'datetime', // lot 2.2 : dernier rappel « des candidats attendent »
+            'cabinet' => 'boolean', // lot C1 : compte cabinet (recrutement pour des clients)
         ];
     }
 
