@@ -26,4 +26,10 @@ class BureauClient extends Model
     {
         return $this->hasMany(BureauDossier::class, 'client_id');
     }
+
+    /** Lot C1 : besoins de recrutement confiés au cabinet */
+    public function mandats(): HasMany
+    {
+        return $this->hasMany(Mandat::class, 'client_id');
+    }
 }

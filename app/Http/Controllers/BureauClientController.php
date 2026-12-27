@@ -78,6 +78,9 @@ class BureauClientController extends Controller
         if ($client->dossiers()->exists()) {
             return response()->json(['message' => 'Ce client a des dossiers : il ne peut pas être supprimé. Archivez plutôt ses dossiers.'], 422);
         }
+        if ($client->mandats()->exists()) {
+            return response()->json(['message' => 'Ce client a des mandats : il ne peut pas être supprimé. Clôturez plutôt ses mandats.'], 422);
+        }
         $nom = $client->nom;
         $client->delete();
         Historique::noter($entreprise, 'bureau_client_supprime', $nom);
