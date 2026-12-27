@@ -313,6 +313,19 @@ class Offre extends Model
 
     /** Relations à charger pour afficher auteurPublic() sans requête en plus */
     // Lot C2 : mandat et client chargés d'avance pour « pour_client » (sans requête par offre)
+    /**
+     * Champs de gestion interne retirés des réponses publiques (visiteurs,
+     * candidats) : compte auteur, mandat du cabinet, décision de modération,
+     * crédit utilisé, date d'envoi des clôtures.
+     */
+    public const CHAMPS_INTERNES = ['user_id', 'mandat_id', 'moderation', 'moderation_decision', 'moderation_decide_le', 'credit_utilise', 'cloture_notifiee_le'];
+
+    /** Version publique de l'offre (sans CHAMPS_INTERNES) */
+    public function pourPublic(): static
+    {
+        return $this->makeHidden(self::CHAMPS_INTERNES);
+    }
+
     public const AVEC_AUTEUR = ['auteur:id,bloque_le', 'auteur.profile:id,user_id,prenom,nom,ville', 'mandat:id,client_id', 'mandat.client:id,nom'];
 
     /** Lot 11.1 : vues de la page publique, un compteur par jour */
