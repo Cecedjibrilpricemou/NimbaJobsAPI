@@ -94,6 +94,13 @@ class Historique
         'mandat_cree' => ['cabinet', 'Mandat créé'],
         'mandat_modifie' => ['cabinet', 'Mandat modifié'],
         'mandat_statut' => ['cabinet', 'Statut du mandat changé'],
+        // Lot C3 : liste courte
+        'presentation_ajoutee' => ['cabinet', 'Candidature ajoutée à la liste courte'],
+        'presentation_retiree' => ['cabinet', 'Candidature retirée de la liste courte'],
+        'presentation_accord' => ['cabinet', 'Réponse de la personne candidate pour la liste courte'],
+        'presentation_avis_client' => ['cabinet', 'Avis du client sur la liste courte'],
+        'lien_client_cree' => ['cabinet', 'Lien envoyé au client créé'],
+        'lien_client_desactive' => ['cabinet', 'Lien envoyé au client désactivé'],
         'bureau_client_modifie' => ['bureau', 'Client modifié'],
         'bureau_client_supprime' => ['bureau', 'Client supprimé'],
         'bureau_dossier_cree' => ['bureau', 'Dossier créé'],

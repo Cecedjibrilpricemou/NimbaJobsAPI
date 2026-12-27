@@ -7,6 +7,7 @@ use App\Models\Mandat;
 use App\Services\Bureau;
 use App\Services\Cabinet;
 use App\Services\Historique;
+use App\Services\ListeCourte;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -44,7 +45,7 @@ class MandatController extends Controller
         $q = trim((string) $request->query('q', ''));
         $equipe = collect(Bureau::equipe($entreprise))->keyBy('id');
 
-        $mandats = Mandat::with('client')->where('entreprise_id', $entreprise->id)
+        $mandats = Mandat::with('client')->withCount(['offres', 'candidatures'])->where('entreprise_id', $entreprise->id)
             ->when($statut === 'en_cours', fn ($r) => $r->whereIn('statut', Mandat::EN_COURS))
             ->when(in_array($statut, Mandat::STATUTS, true), fn ($r) => $r->where('statut', $statut))
             ->when(is_numeric($clientId), fn ($r) => $r->where('client_id', (int) $clientId))
@@ -62,14 +63,23 @@ class MandatController extends Controller
         ]);
     }
 
+    /** Lot C4 : tableau de bord du cabinet (avancement, échéances, avis des clients) */
+    public function tableau()
+    {
+        $entreprise = Auth::user()->entreprise;
+        if ($refus = Cabinet::refus($entreprise)) return $this->refus($refus);
+        return response()->json(Cabinet::tableau($entreprise, collect(Bureau::equipe($entreprise))->keyBy('id')));
+    }
+
     public function show(int $id)
     {
         $entreprise = Auth::user()->entreprise;
         if ($refus = Cabinet::refus($entreprise)) return $this->refus($refus);
-        $mandat = Mandat::with('client')->where('entreprise_id', $entreprise->id)->find($id);
+        $mandat = Mandat::with('client')->withCount(['offres', 'candidatures'])->where('entreprise_id', $entreprise->id)->find($id);
         if (!$mandat) return $this->introuvable();
 
-        return response()->json(['mandat' => Cabinet::resume($mandat, collect(Bureau::equipe($entreprise))->keyBy('id'))]);
+        return response()->json(['mandat' => Cabinet::resume($mandat, collect(Bureau::equipe($entreprise))->keyBy('id')),
+            'offres' => Cabinet::offres($mandat)] + ListeCourte::fiche($mandat));
     }
 
     public function store(Request $request)
@@ -117,7 +127,7 @@ class MandatController extends Controller
             $mandat->cloture_le = in_array($mandat->statut, Mandat::EN_COURS, true) ? null : now();
         }
         $mandat->save();
-        $mandat->load('client');
+        $mandat->load('client')->loadCount(['offres', 'candidatures']);
         $objet = "{$mandat->reference()} · {$mandat->poste}";
         if ($ancienStatut !== $mandat->statut) {
             Historique::noter($entreprise, 'mandat_statut', $objet,

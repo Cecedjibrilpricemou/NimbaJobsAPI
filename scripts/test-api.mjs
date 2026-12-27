@@ -1411,6 +1411,70 @@ const listeOk = listeMandats.body?.mandats?.length === 1 && listeMandats.body?.c
 listeOk ? ok++ : ko++; console.log(`${listeOk ? '✅' : '❌'} Liste : le mandat et ses clients`);
 check('Étudiant -> mandats refusé', await call('GET', '/entreprise/me/mandats', { token: tEtu }), 403);
 
+console.log('--- Lot C2 : offre pour un client, client confidentiel');
+const mandatC2 = await call('POST', '/entreprise/me/mandats', { token: tEnt, body: { nouveau_client: 'Client Très Secret', poste: 'Caissier' } });
+const idMandatC2 = mandatC2.body?.mandat?.id;
+check('Offre pour un mandat clôturé -> refusé', await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `Offre mandat clos ${t}`,
+  description: 'Pour un client', duree: '1 mois', location: 'Conakry', date_debut: '2025-01-01', date_fin: '2025-02-01', mandat_id: idMandat } }), 422);
+const offreC2 = check('Offre confidentielle pour un mandat', await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `Offre client secret ${t}`,
+  description: 'Pour un client', duree: '1 mois', location: 'Conakry', date_debut: '2025-01-01', date_fin: '2025-02-01',
+  mandat_id: idMandatC2, client_confidentiel: true } }), 201);
+const pubC2 = check('Page publique de l\'offre confidentielle', await call('GET', `/public/offres/${offreC2.body?.offre?.id}`), 200);
+const secretOk = pubC2.body?.pour_client?.confidentiel === true && !JSON.stringify(pubC2.body).includes('Client Très Secret');
+secretOk ? ok++ : ko++; console.log(`${secretOk ? '✅' : '❌'} Client confidentiel : jamais nommé sur la page publique`);
+const ficheC2 = check('Fiche du mandat : offres rattachées', await call('GET', `/entreprise/me/mandats/${idMandatC2}`, { token: tEnt }), 200);
+const ficheOk = ficheC2.body?.mandat?.offres_count === 1 && ficheC2.body?.offres?.[0]?.client_confidentiel === true;
+ficheOk ? ok++ : ko++; console.log(`${ficheOk ? '✅' : '❌'} Fiche du mandat : 1 offre, confidentielle`);
+
+console.log('--- Lot C3 : liste courte, accord du candidat, avis du client');
+{
+  const oC3 = check('Offre ouverte pour le mandat', await call('POST', '/offre', { token: tEnt, body: { ...LIEU, titre: `Caissier pour client ${t}`,
+    description: 'Pour un client du cabinet', duree: '6 mois', location: 'Conakry', date_debut: fin, date_fin: fin, mandat_id: idMandatC2 } }), 201);
+  const idOC3 = oC3.body?.offre?.id;
+  const candC3 = check('Étudiant postule à l\'offre du mandat', await callForm('/postuler', tEtu, { offre_id: String(idOC3), lettre_motivation: lettre, cv: pdf() }), [200, 201]);
+  const fiche = await call('GET', `/entreprise/me/mandats/${idMandatC2}`, { token: tEnt });
+  const idCandC3 = fiche.body?.candidatures_disponibles?.[0]?.id ?? candC3.body?.candidature?.id;
+  const dispoOk = fiche.body?.candidatures_disponibles?.length === 1 && fiche.body?.lien_client?.actif === false;
+  dispoOk ? ok++ : ko++; console.log(`${dispoOk ? '✅' : '❌'} Fiche : 1 candidature à présenter, pas encore de lien client`);
+  const pres = check('Ajouter à la liste courte', await call('POST', `/entreprise/me/mandats/${idMandatC2}/presentations`, { token: tEnt,
+    body: { candidature_id: idCandC3, note: 'Rigoureux, déjà caissier' } }), 201);
+  const idPres = pres.body?.presentation?.id;
+  check('Ajouter deux fois -> refusé', await call('POST', `/entreprise/me/mandats/${idMandatC2}/presentations`, { token: tEnt, body: { candidature_id: idCandC3 } }), 422);
+  const lienC3 = check('Créer le lien du client', await call('POST', `/entreprise/me/mandats/${idMandatC2}/lien-client`, { token: tEnt }), 201);
+  const jeton = String(lienC3.body?.url ?? '').split('/').pop();
+  const avant = check('Client : liste courte avant l\'accord', await call('GET', `/public/mandat-client/${jeton}`), 200);
+  const vide = avant.body?.presentations?.length === 0;
+  vide ? ok++ : ko++; console.log(`${vide ? '✅' : '❌'} Sans accord, le client ne voit personne`);
+  const mes = check('Étudiant -> demandes de présentation', await call('GET', '/presentations', { token: tEtu }), 200);
+  const confOk = mes.body?.presentations?.[0]?.client_confidentiel === false && mes.body?.presentations?.[0]?.statut === 'en_attente_accord';
+  confOk ? ok++ : ko++; console.log(`${confOk ? '✅' : '❌'} La demande est visible, en attente d'accord`);
+  check('Entreprise -> accord à la place du candidat refusé', await call('PUT', `/presentations/${idPres}`, { token: tEnt, body: { accord: true } }), 403);
+  check('Étudiant donne son accord', await call('PUT', `/presentations/${idPres}`, { token: tEtu, body: { accord: true } }), 200);
+  const apres = check('Client : liste courte après l\'accord', await call('GET', `/public/mandat-client/${jeton}`), 200);
+  const sansContact = apres.body?.presentations?.length === 1 && !JSON.stringify(apres.body).includes(etu.email);
+  sansContact ? ok++ : ko++; console.log(`${sansContact ? '✅' : '❌'} Le client voit la personne, sans son email`);
+  check('Client : avis invalide -> refusé', await call('PUT', `/public/mandat-client/${jeton}/presentations/${idPres}`, { body: { decision: 'peut-etre' } }), 422);
+  check('Client : à rencontrer', await call('PUT', `/public/mandat-client/${jeton}/presentations/${idPres}`, { body: { decision: 'retenu', avis: 'Disponible jeudi ?' } }), 200);
+  const ficheAvis = await call('GET', `/entreprise/me/mandats/${idMandatC2}`, { token: tEnt });
+  const avisOk = ficheAvis.body?.presentations?.[0]?.statut === 'retenu' && ficheAvis.body?.presentations?.[0]?.avis_client === 'Disponible jeudi ?';
+  avisOk ? ok++ : ko++; console.log(`${avisOk ? '✅' : '❌'} Le cabinet voit l'avis du client`);
+  check('Désactiver le lien du client', await call('DELETE', `/entreprise/me/mandats/${idMandatC2}/lien-client`, { token: tEnt }), 200);
+  check('Lien désactivé -> introuvable', await call('GET', `/public/mandat-client/${jeton}`), 404);
+  check('Supprimer l\'offre du mandat', await call('DELETE', `/offre/${idOC3}`, { token: tEnt }), 200);
+}
+
+console.log('--- Lot C4 : tableau du cabinet, Pass Cabinet');
+{
+  const tab = check('Tableau de bord du cabinet', await call('GET', '/entreprise/me/cabinet/tableau', { token: tEnt }), 200);
+  const tabOk = Number.isInteger(tab.body?.compteurs?.mandats_en_cours) && Array.isArray(tab.body?.echeances) && Array.isArray(tab.body?.derniers_avis)
+    && tab.body?.compteurs?.a_rencontrer >= 0;
+  tabOk ? ok++ : ko++; console.log(`${tabOk ? '✅' : '❌'} Tableau : compteurs, échéances et derniers avis`);
+  check('Étudiant -> tableau du cabinet refusé', await call('GET', '/entreprise/me/cabinet/tableau', { token: tEtu }), 403);
+  const pub = await call('GET', '/public/tarifs');
+  const sansCabinet = !(pub.body?.formules ?? []).some((f) => f.formule === 'cabinet') && !(pub.body?.pass ?? []).some((p) => p.formule === 'cabinet');
+  sansCabinet ? ok++ : ko++; console.log(`${sansCabinet ? '✅' : '❌'} Site public : pas de Pass Cabinet`);
+}
+
 console.log('--- Données personnelles : export et suppression du compte');
 const expEtu = check('Étudiant -> télécharger ses données', await call('GET', '/compte/export', { token: tEtu }), 200);
 const expOk = expEtu.body?.compte?.email === etu.email && expEtu.body?.compte?.conditions_acceptees?.version
