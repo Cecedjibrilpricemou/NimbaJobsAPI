@@ -232,7 +232,7 @@ class ProfileController extends Controller
         $profile = Profile::firstOrCreate(['user_id' => Auth::id()]);
         $ancien = $profile->cv;
 
-        $profile->update(['cv' => $request->file('cv')->store('cvs-profils', self::DISQUE_CV)]);
+        $profile->update(['cv' => \App\Support\Fichiers::enregistrer($request->file('cv'), 'cvs-profils', self::DISQUE_CV)]);
 
         // L'ancien fichier n'est plus utile (les candidatures gardent leur propre copie)
         if ($ancien) {

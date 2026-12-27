@@ -75,8 +75,8 @@ class IdentiteController extends Controller
         $dossier = "identites/{$user->id}";
         $champs = [
             'type_piece' => $donnees['type_piece'],
-            'recto' => $request->file('recto')->store($dossier, VerificationIdentite::DISQUE),
-            'verso' => $request->hasFile('verso') ? $request->file('verso')->store($dossier, VerificationIdentite::DISQUE) : null,
+            'recto' => \App\Support\Fichiers::enregistrer($request->file('recto'), $dossier, VerificationIdentite::DISQUE),
+            'verso' => $request->hasFile('verso') ? \App\Support\Fichiers::enregistrer($request->file('verso'), $dossier, VerificationIdentite::DISQUE) : null,
             'statut' => VerificationIdentite::EN_ATTENTE, 'motif' => null, 'decide_par' => null, 'decide_le' => null,
             'soumis_le' => now(),
         ];

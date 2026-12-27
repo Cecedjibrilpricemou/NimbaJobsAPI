@@ -91,7 +91,7 @@ class DossierEntrepriseController extends Controller
 
         $fichier = $request->file('fichier');
         $ancien = $e->documents()->where('type', $type)->first();
-        $chemin = $fichier->store("kyc/{$e->id}", self::DISQUE);
+        $chemin = \App\Support\Fichiers::enregistrer($fichier, "kyc/{$e->id}", self::DISQUE);
 
         $document = DocumentEntreprise::updateOrCreate(
             ['entreprise_id' => $e->id, 'type' => $type],
