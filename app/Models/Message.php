@@ -14,7 +14,7 @@ class Message extends Model
     public const ARCHIVE = 'archive';
     public const STATUTS = [self::NOUVEAU, self::LU, self::REPONDU, self::ARCHIVE];
 
-    public const PROFILS = ['candidat', 'entreprise', 'ecole', 'autre'];
+    public const PROFILS = ['candidat', 'entreprise', 'cabinet', 'ecole', 'autre'];
 
     /** Durée du lien de réponse envoyé au visiteur */
     public const JOURS_LIEN = 30;
