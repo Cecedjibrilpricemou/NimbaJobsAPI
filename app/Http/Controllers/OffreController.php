@@ -472,7 +472,7 @@ public function toutesLesOffresPaginees(Request $request)
     // Lot Confiance : seulement les offres visibles
     $requete = Offre::with(['entreprise:id,nom_entreprise,secteur_activite,localisation,logo', ...Offre::AVEC_AUTEUR])->visibles();
     // Pays et villes proposés dans les filtres : ceux des offres visibles (avant les filtres)
-    $lieux = (clone $requete)->get(['pays', 'location']);
+    $lieux = (clone $requete)->get(['pays', 'location', 'type']);
 
     if (!empty($donnees['type'])) $requete->where('type', $donnees['type']);
     if (!empty($donnees['pays'])) $requete->where('pays', $donnees['pays']);
@@ -510,8 +510,11 @@ public function toutesLesOffresPaginees(Request $request)
         ...$paginees->toArray(),
         'filtres_disponibles' => [
             'pays' => $lieux->pluck('pays')->filter()->unique()->sort(SORT_LOCALE_STRING)->values(),
-            'villes' => $lieux->pluck('location')->filter()->map(fn ($l) => trim(explode(',', $l)[0]))
-                ->filter()->unique()->sort(SORT_LOCALE_STRING)->values(),
+            // Le lieu d'une bourse décrit des universités, pas une ville : il n'est pas proposé.
+            // « Trondheim (NTNU), puis Finlande » donne « Trondheim » ; une même ville n'apparaît qu'une fois.
+            'villes' => $lieux->where('type', '!=', 'bourse')->pluck('location')->filter()
+                ->map(fn ($l) => trim(preg_split('/[,(]/u', $l)[0]))->filter()
+                ->unique(fn ($v) => mb_strtolower($v))->sort(SORT_LOCALE_STRING)->values(),
         ],
     ]);
 }
