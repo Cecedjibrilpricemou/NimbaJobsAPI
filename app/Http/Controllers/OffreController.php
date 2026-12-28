@@ -447,17 +447,76 @@ public function index()
         ]);
     }
     
+/**
+ * Page publique /offres : liste filtrée et paginée (rendue par le serveur, indexable).
+ * Filtres : q (mot-clé), type, pays, ville, mode, experience, expirees=1, page, par_page (1 à 24, 4 par défaut).
+ * Ordre : « À la une », puis candidatures ouvertes, puis expirées ; les plus récentes d'abord.
+ */
 public function toutesLesOffresPaginees(Request $request)
 {
-    // Lot Confiance : seulement les offres visibles (avant : toutes, même cachées)
-    $offres = Offre::with(['entreprise:id,nom_entreprise', ...Offre::AVEC_AUTEUR])->visibles()
-        // Lot 3.2 : offres « À la une » en tête
-        ->orderByRaw('CASE WHEN a_la_une_jusqu_au > ? AND cloturee_le IS NULL THEN 0 ELSE 1 END', [now()])
-        ->latest()->paginate(4);
-    $offres->getCollection()->each->rafraichirStatut(); // statut à jour, sans écriture
-    $offres->getCollection()->each->pourPublic();
+    $donnees = $request->validate([
+        'q' => ['nullable', 'string', 'max:100'],
+        'type' => ['nullable', 'string', \Illuminate\Validation\Rule::in([...Offre::TYPES, Offre::TYPE_PETIT_BOULOT])],
+        'pays' => ['nullable', 'string', 'max:60'],
+        'ville' => ['nullable', 'string', 'max:100'],
+        'mode' => ['nullable', 'string', \Illuminate\Validation\Rule::in(Offre::MODES)],
+        'experience' => ['nullable', 'string', \Illuminate\Validation\Rule::in(Offre::EXPERIENCES)],
+        'expirees' => ['nullable', 'boolean'],
+        'page' => ['nullable', 'integer', 'min:1', 'max:1000'],
+        'par_page' => ['nullable', 'integer', 'min:1', 'max:24'],
+    ]);
+    $parPage = (int) ($donnees['par_page'] ?? 4);
+    $page = (int) ($donnees['page'] ?? 1);
+    $minuscule = fn (string $v) => '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower(trim($v))) . '%';
 
-    return response()->json($offres);
+    // Lot Confiance : seulement les offres visibles
+    $requete = Offre::with(['entreprise:id,nom_entreprise,secteur_activite,localisation,logo', ...Offre::AVEC_AUTEUR])->visibles();
+    // Pays et villes proposés dans les filtres : ceux des offres visibles (avant les filtres)
+    $lieux = (clone $requete)->get(['pays', 'location', 'type']);
+
+    if (!empty($donnees['type'])) $requete->where('type', $donnees['type']);
+    if (!empty($donnees['pays'])) $requete->where('pays', $donnees['pays']);
+    if (!empty($donnees['mode'])) $requete->where('mode_travail', $donnees['mode']);
+    if (!empty($donnees['experience'])) $requete->where('experience', $donnees['experience']);
+    if (!empty($donnees['ville'])) $requete->whereRaw('LOWER(location) LIKE ?', [$minuscule($donnees['ville'])]);
+    if (!empty($donnees['q'])) {
+        $terme = $minuscule($donnees['q']);
+        $requete->where(fn ($r) => $r
+            ->whereRaw('LOWER(titre) LIKE ?', [$terme])
+            ->orWhereRaw('LOWER(description) LIKE ?', [$terme])
+            ->orWhereRaw('LOWER(domaine) LIKE ?', [$terme])
+            ->orWhereRaw('LOWER(location) LIKE ?', [$terme])
+            ->orWhereRaw('LOWER(organisme) LIKE ?', [$terme])
+            ->orWhereHas('entreprise', fn ($e) => $e->whereRaw('LOWER(nom_entreprise) LIKE ?', [$terme])));
+    }
+
+    // Le statut (ouverte / expirée) est calculé en PHP : on trie et on pagine après ce calcul
+    $offres = $requete->latest()->get()->each->rafraichirStatut();
+    if (empty($donnees['expirees'])) {
+        $offres = $offres->filter(fn ($o) => $o->statut !== Offre::STATUT_EXPIRE);
+    }
+    $ordre = [Offre::STATUT_EN_COURS => 0, Offre::STATUT_EN_ATTENTE => 0, Offre::STATUT_EXPIRE => 1];
+    $offres = $offres->sortBy(fn ($o) => [$o->estALaUne() ? 0 : 1, $ordre[$o->statut] ?? 1])->values();
+
+    $total = $offres->count();
+    $pageOffres = $offres->forPage($page, $parPage)->values()->map(fn ($offre) => [
+        ...$offre->pourPublic()->toArray(),
+        'entreprise_nom' => $offre->nomRecruteur() ?: 'Entreprise inconnue',
+        'publie_par' => $offre->auteurPublic(),
+    ]);
+    $paginees = new \Illuminate\Pagination\LengthAwarePaginator($pageOffres, $total, $parPage, $page);
+
+    return response()->json([
+        ...$paginees->toArray(),
+        'filtres_disponibles' => [
+            'pays' => $lieux->pluck('pays')->filter()->unique()->sort(SORT_LOCALE_STRING)->values(),
+            // Le lieu d'une bourse décrit des universités, pas une ville : il n'est pas proposé.
+            // « Trondheim (NTNU), puis Finlande » donne « Trondheim » ; une même ville n'apparaît qu'une fois.
+            'villes' => $lieux->where('type', '!=', 'bourse')->pluck('location')->filter()
+                ->map(fn ($l) => trim(preg_split('/[,(]/u', $l)[0]))->filter()
+                ->unique(fn ($v) => mb_strtolower($v))->sort(SORT_LOCALE_STRING)->values(),
+        ],
+    ]);
 }
 /**
  * Priorité 2 — page PUBLIQUE d'une offre (lien partageable sur WhatsApp,
