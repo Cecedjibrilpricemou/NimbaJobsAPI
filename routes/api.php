@@ -93,6 +93,8 @@ Route::middleware('throttle:mot-de-passe')->prefix('mot-de-passe')->group(functi
 Route::middleware('throttle:otp')->group(function () {
     Route::post('login/otp/verifier', [AuthController::class, 'verifierOtp'])->name('auth.otp.verifier');
     Route::post('login/otp/renvoyer', [AuthController::class, 'renvoyerOtp'])->name('auth.otp.renvoyer');
+    // Admins, application d'authentification exigée : QR code de la première connexion
+    Route::post('login/application/configurer', [AuthController::class, 'configurerApplication'])->name('auth.application.configurer');
 });
 
 // Offres affichées sur la page d'accueil (consultation libre)
@@ -523,6 +525,14 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
 
         // Paramètres du site (Admin > Paramètres)
         Route::put('parametres', [ParametreController::class, 'update'])->name('admin.parametres.update');
+        // Paramètres > Sécurité : application d'authentification des admins
+        Route::get('admin/securite', [\App\Http\Controllers\SecuriteAdminController::class, 'index'])->name('admin.securite');
+        Route::middleware('throttle:10,1,securite-admin')->group(function () {
+            Route::put('admin/securite', [\App\Http\Controllers\SecuriteAdminController::class, 'modifier'])->name('admin.securite.modifier');
+            Route::post('admin/securite/mon-application', [\App\Http\Controllers\SecuriteAdminController::class, 'preparerMonApplication'])->name('admin.securite.preparer');
+            Route::post('admin/securite/codes-secours', [\App\Http\Controllers\SecuriteAdminController::class, 'regenererCodesSecours'])->name('admin.securite.codes');
+            Route::post('admin/securite/admins/{id}/reinitialiser', [\App\Http\Controllers\SecuriteAdminController::class, 'reinitialiser'])->whereNumber('id')->name('admin.securite.reinitialiser');
+        });
         Route::post('parametres/logo', [ParametreController::class, 'envoyerLogo'])->name('admin.parametres.logo');
         Route::delete('parametres/logo', [ParametreController::class, 'supprimerLogo'])->name('admin.parametres.logo.supprimer');
         Route::post('parametres/photos/{emplacement}', [ParametreController::class, 'envoyerPhoto'])

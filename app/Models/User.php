@@ -50,6 +50,11 @@ class User extends Authenticatable implements JWTSubject
     protected $hidden = [
         'password',
         'remember_token',
+        // Application d'authentification : jamais renvoyés au navigateur
+        'totp_secret',
+        'totp_secret_attente',
+        'totp_dernier_pas',
+        'codes_secours',
     ];
 
     /**
@@ -64,6 +69,10 @@ class User extends Authenticatable implements JWTSubject
             'cgu_acceptees_le' => 'datetime',
             'bloque_le' => 'datetime',
             'password' => 'hashed',
+            'totp_secret' => 'encrypted',
+            'totp_secret_attente' => 'encrypted',
+            'totp_active_le' => 'datetime',
+            'codes_secours' => 'array',
         ];
     }
     /**

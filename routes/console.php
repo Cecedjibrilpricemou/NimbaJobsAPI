@@ -120,3 +120,17 @@ Artisan::command('admin:assurer {--reinitialiser : remplace le mot de passe par 
     $r['statut'] === 'erreur' ? $this->error($r['message']) : $this->info($r['message']);
     return $r['statut'] === 'erreur' ? 1 : 0;
 })->purpose("Crée le compte administrateur s'il n'existe pas (ADMIN_EMAIL, ADMIN_PASSWORD)");
+
+// Application d'authentification : seul admin, téléphone et codes de secours perdus.
+// À lancer depuis le terminal du serveur (Dokploy) : php artisan admin:reinitialiser-application <email>
+Artisan::command('admin:reinitialiser-application {email}', function (string $email) {
+    $admin = \App\Models\User::where('role', 'admin')->where('email', $email)->first();
+    if (!$admin) {
+        $this->error('Aucun administrateur avec cette adresse.');
+        return 1;
+    }
+    app(\App\Services\ApplicationAuthentification::class)->reinitialiser($admin);
+    \Illuminate\Support\Facades\Log::info('Sécurité : application remise à zéro depuis le serveur', ['cible_id' => $admin->id]);
+    $this->info('Application remise à zéro : un nouveau QR code sera demandé à la prochaine connexion.');
+    return 0;
+})->purpose("Remet à zéro l'application d'authentification d'un administrateur");

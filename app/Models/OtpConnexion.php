@@ -9,7 +9,11 @@ class OtpConnexion extends Model
 {
     protected $table = 'otp_connexions';
 
-    protected $fillable = ['user_id', 'challenge_hash', 'code_hash', 'expire_le', 'tentatives', 'renvois', 'envoye_le'];
+    protected $fillable = ['user_id', 'challenge_hash', 'code_hash', 'expire_le', 'tentatives', 'renvois', 'envoye_le', 'mode'];
+
+    /** Code reçu par email (par défaut) ou code de l'application d'authentification (admins). */
+    public const MODE_EMAIL = 'email';
+    public const MODE_APPLICATION = 'application';
 
     protected $hidden = ['code_hash', 'challenge_hash'];
 
