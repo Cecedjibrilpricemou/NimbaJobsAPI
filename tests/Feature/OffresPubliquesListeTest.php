@@ -85,6 +85,17 @@ class OffresPubliquesListeTest extends TestCase
         $this->assertSame(['Conakry', 'Dakar', 'Kankan'], $this->getJson('/api/offresafficher')->json('filtres_disponibles.villes'));
     }
 
+    public function test_villes_du_filtre_sans_lieux_de_bourses(): void
+    {
+        $this->offre(['location' => 'Trondheim (NTNU), puis Finlande']);
+        $this->offre(['location' => 'trondheim']);
+        $this->offre(['type' => 'bourse', 'location' => 'Universités publiques roumaines (Bucarest, Cluj-Napoca)']);
+
+        $this->assertSame(['Trondheim'], $this->getJson('/api/offresafficher')->json('filtres_disponibles.villes'));
+        // La bourse reste dans la liste des offres
+        $this->assertSame(1, $this->getJson('/api/offresafficher?type=bourse')->json('total'));
+    }
+
     public function test_parametres_invalides_refuses(): void
     {
         $this->getJson('/api/offresafficher?type=inconnu')->assertStatus(422);

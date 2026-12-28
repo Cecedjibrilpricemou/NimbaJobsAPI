@@ -189,7 +189,8 @@ check('Étudiant -> /pro/dossier refusé', await call('GET', '/pro/dossier', { t
 
 console.log('--- Entreprise : activité informelle');
 const info = { ...ent, email: `atelier.${t}@test.gn`, nom_entreprise: `Atelier Couture ${t}`, forme_juridique: 'informel', rccm: '', nif: '',
-  contact: `+224 65${String(t).slice(-7)}`, resp_email: `atelier.resp.${t}@test.gn` };
+  // Décalé de l'entreprise de test (+224 6 + 8 chiffres) : les deux numéros ne sont jamais égaux
+  contact: `+224 6${String(t + 50_000_000).slice(-8)}`, resp_email: `atelier.resp.${t}@test.gn` };
 check('Activité informelle sans photo de l\'atelier -> refusée', await callForm('/register/entreprise', null, { ...info, 'documents[identite]': pdf() }), 422);
 const regInfo = check('Activité informelle : sans RCCM ni NIF, avec identité et photo de l\'atelier', await callForm('/register/entreprise', null, {
   ...info, 'documents[identite]': pdf(), 'documents[atelier]': pdf() }), 201);
