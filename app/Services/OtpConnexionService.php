@@ -50,6 +50,29 @@ class OtpConnexionService
         return $challenge;
     }
 
+    /**
+     * Admin avec l'application d'authentification exigée : même demande en
+     * attente (challenge, 10 minutes, 5 essais), mais aucun email n'est
+     * envoyé, le code vient de l'application.
+     */
+    public function demarrerApplication(User $user): string
+    {
+        OtpConnexion::where('user_id', $user->id)->delete();
+
+        $challenge = Str::random(64);
+        OtpConnexion::create([
+            'user_id'        => $user->id,
+            'challenge_hash' => hash('sha256', $challenge),
+            // Jamais comparé en mode application : empreinte d'une valeur aléatoire
+            'code_hash'      => Hash::make(Str::random(40)),
+            'expire_le'      => now()->addMinutes(self::DUREE_MINUTES),
+            'envoye_le'      => now(),
+            'mode'           => OtpConnexion::MODE_APPLICATION,
+        ]);
+
+        return $challenge;
+    }
+
     /** Retrouve la demande associée à un challenge (ou null). */
     public function trouver(?string $challenge): ?OtpConnexion
     {
