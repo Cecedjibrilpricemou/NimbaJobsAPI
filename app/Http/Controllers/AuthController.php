@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Services\OtpConnexionService;
+use App\Services\ApplicationAuthentification;
+use App\Models\OtpConnexion;
 use App\Services\NotificationEntreprise;
 use App\Services\LienDossier;
 use App\Models\DocumentEntreprise;
@@ -26,7 +28,7 @@ class AuthController extends Controller
     /** Portail de connexion de chaque rôle */
     public const ESPACE_PAR_ROLE = ['etudiant' => 'candidat', 'entreprise' => 'pro', 'admin' => 'admin'];
 
-    public function __construct(private OtpConnexionService $otp) {}
+    public function __construct(private OtpConnexionService $otp, private ApplicationAuthentification $application) {}
 
     // nombre d'offre
     public function nombreOffresPubliees(){
@@ -226,6 +228,20 @@ class AuthController extends Controller
         // n'est délivré qu'après saisie du code envoyé par email.
         Auth::logout(); // invalide le jeton généré par Auth::attempt
 
+        // Admin, application exigée (Paramètres > Sécurité) : pas d'email,
+        // le code vient de l'application (QR code à scanner la première fois).
+        if ($this->application->concerne($user)) {
+            return response()->json([
+                'otp_requis'            => true,
+                'mode'                  => OtpConnexion::MODE_APPLICATION,
+                'configuration_requise' => !ApplicationAuthentification::estConfiguree($user),
+                'challenge'             => $this->otp->demarrerApplication($user),
+                'email_masque'          => OtpConnexionService::masquerEmail($user->email),
+                'expire_dans'           => OtpConnexionService::DUREE_MINUTES * 60,
+                'renvoi_dans'           => 0,
+            ], 202);
+        }
+
         try {
             $challenge = $this->otp->demarrer($user);
         } catch (\Throwable $e) {
@@ -248,8 +264,9 @@ class AuthController extends Controller
      */
     public function verifierOtp(Request $request)
     {
+        // 6 chiffres, ou un code de secours (« ABCDE-FGHJK ») pour l'application
         $request->validate(
-            ['challenge' => 'required|string', 'code' => ['required', 'regex:/^[0-9]{6}$/']],
+            ['challenge' => 'required|string', 'code' => ['required', 'string', 'regex:/^([0-9]{6}|[A-Za-z0-9]{5}[ -]?[A-Za-z0-9]{5})$/']],
             ['code.required' => 'Saisissez le code reçu par email.', 'code.regex' => 'Le code contient 6 chiffres.']
         );
 
@@ -262,7 +279,23 @@ class AuthController extends Controller
             return response()->json(['error' => 'Le code a expiré. Reconnectez-vous pour en recevoir un nouveau.', 'recommencer' => true], 410);
         }
 
-        if (!Hash::check($request->input('code'), $otp->code_hash)) {
+        $codesSecours = null;
+        if ($otp->mode === OtpConnexion::MODE_APPLICATION) {
+            $code = (string) $request->input('code');
+            if (ApplicationAuthentification::estConfiguree($otp->user)) {
+                $bon = $this->application->verifier($otp->user, $code);
+            } elseif (!$otp->user->totp_secret_attente) {
+                return response()->json(['error' => "Scannez d'abord le QR code avec votre application."], 422);
+            } else {
+                // Première connexion : le premier code juste active l'application
+                $codesSecours = $this->application->activer($otp->user, $code);
+                $bon = $codesSecours !== null;
+            }
+        } else {
+            $bon = preg_match('/^[0-9]{6}$/', (string) $request->input('code')) && Hash::check($request->input('code'), $otp->code_hash);
+        }
+
+        if (!$bon) {
             $otp->increment('tentatives');
             $restants = OtpConnexionService::ESSAIS_MAX - $otp->tentatives;
             if ($restants <= 0) {
@@ -313,7 +346,32 @@ class AuthController extends Controller
             'droits' => $user->role === 'entreprise' && $user->entreprise ? \App\Services\Membres::droits($user) : null,
             // Nouvelle version des conditions (ou compte créé avant) : à accepter
             'cgu_a_accepter' => $user->cgu_version !== Conditions::VERSION,
+            // Application configurée à l'instant : codes de secours, montrés une seule fois
+            'codes_secours' => $codesSecours,
         ], 200);
+    }
+
+    /**
+     * Première connexion avec l'application exigée : QR code à scanner
+     * (et clé à taper à la main). Le premier code juste l'active.
+     */
+    public function configurerApplication(Request $request)
+    {
+        $request->validate(['challenge' => 'required|string']);
+
+        $otp = $this->otp->trouver($request->input('challenge'));
+        if (!$otp || !$otp->user || $otp->mode !== OtpConnexion::MODE_APPLICATION) {
+            return response()->json(['error' => 'Cette demande de connexion n\'est plus valide. Reconnectez-vous.', 'recommencer' => true], 410);
+        }
+        if ($otp->estExpire()) {
+            $otp->delete();
+            return response()->json(['error' => 'La demande a expiré. Reconnectez-vous.', 'recommencer' => true], 410);
+        }
+        if (ApplicationAuthentification::estConfiguree($otp->user)) {
+            return response()->json(['error' => 'Votre application est déjà configurée : tapez son code.'], 409);
+        }
+
+        return response()->json($this->application->preparer($otp->user));
     }
 
     /** Renvoi d'un nouveau code (après 60 s, 3 fois maximum). */
@@ -324,6 +382,9 @@ class AuthController extends Controller
         $otp = $this->otp->trouver($request->input('challenge'));
         if (!$otp || !$otp->user) {
             return response()->json(['error' => 'Cette demande de connexion n\'est plus valide. Reconnectez-vous.', 'recommencer' => true], 410);
+        }
+        if ($otp->mode === OtpConnexion::MODE_APPLICATION) {
+            return response()->json(['error' => "Aucun code n'est envoyé par email : ouvrez votre application d'authentification."], 422);
         }
         if ($otp->renvois >= OtpConnexionService::RENVOIS_MAX) {
             return response()->json(['error' => 'Nombre maximal de renvois atteint. Reconnectez-vous.', 'recommencer' => true], 429);
