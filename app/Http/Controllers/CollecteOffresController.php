@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Offre;
 use App\Models\OffreImportee;
 use App\Models\SourceOffre;
+use App\Services\CollecteIa;
 use App\Services\CollecteOffres;
 use App\Support\Pays;
 use App\Support\ProfilCandidat;
@@ -59,6 +60,15 @@ class CollecteOffresController extends Controller
         if (!$source->active) {
             return response()->json(['message' => 'Cette source est en pause.'], 422);
         }
+        if ($source->format === 'page') {
+            $envoyees = app(CollecteIa::class)->envoyerPages($source->id, forcer: true);
+            $source->refresh();
+            if (!$envoyees) {
+                return response()->json(['message' => $source->derniere_erreur ?: 'Une lecture de cette page est déjà en cours.', 'source' => $source], 422);
+            }
+
+            return response()->json(['message' => 'Lecture lancée : les annonces arrivent dans quelques minutes.', 'nouvelles' => 0, 'source' => $source]);
+        }
         $nouvelles = CollecteOffres::source($source);
         $source->refresh();
 
@@ -71,6 +81,27 @@ class CollecteOffresController extends Controller
             'nouvelles' => $nouvelles,
             'source' => $source,
         ]);
+    }
+
+    /** Lecture par l'IA : clé présente, modèle, limites et dépenses du mois */
+    public function etatIa(CollecteIa $ia)
+    {
+        return response()->json($ia->etat());
+    }
+
+    public function reglerIa(Request $request, CollecteIa $ia)
+    {
+        $donnees = $request->validate([
+            'modele' => ['required', Rule::in(array_keys(CollecteIa::MODELES))],
+            'limite_jour' => 'required|integer|min:0|max:500',
+            'budget_mois' => 'required|numeric|min:0|max:1000',
+        ], [
+            'limite_jour.max' => '500 lectures par jour au maximum.',
+            'budget_mois.max' => '1000 $ par mois au maximum.',
+        ]);
+        CollecteIa::enregistrerReglages($donnees);
+
+        return response()->json(['message' => 'Réglages enregistrés.', ...$ia->etat()]);
     }
 
     public function annonces(Request $request)

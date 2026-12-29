@@ -54,7 +54,8 @@ class CollecteOffres
         $restant = self::PAR_NUIT;
         $dernierHote = null;
 
-        $sources = SourceOffre::where('active', true)->when($sourceId, fn ($q) => $q->whereKey($sourceId))->orderBy('id')->get();
+        // Les pages web passent par l'IA (CollecteIa), pas par ce lecteur de flux
+        $sources = SourceOffre::where('active', true)->where('format', 'rss')->when($sourceId, fn ($q) => $q->whereKey($sourceId))->orderBy('id')->get();
         foreach ($sources as $source) {
             if ($restant <= 0) {
                 break;
@@ -150,38 +151,63 @@ class CollecteOffres
     /** Enregistre une annonce si elle est nouvelle, encore ouverte et en Afrique. Retourne true si enregistrée. */
     private static function enregistrer(SourceOffre $source, array $annonce): bool
     {
-        $cle = hash('sha256', self::normaliserLien($annonce['lien']));
-        if (OffreImportee::where('cle', $cle)->exists() || Offre::where('lien_candidature', $annonce['lien'])->exists()) {
+        return self::ajouterFiche($source, [
+            'titre' => $annonce['titre'],
+            'lien' => $annonce['lien'],
+            'organisme' => $annonce['organisme'],
+            'type' => self::type($annonce['titre'], $source->type_offre),
+            'pays' => self::pays($annonce['pays']) ?? $source->pays,
+            'date_limite' => $annonce['date_limite'],
+            'resume' => self::resume($annonce['texte']),
+            'controle' => $annonce['texte'],
+        ]);
+    }
+
+    /** Annonce déjà importée (ou déjà publiée) à partir de ce lien */
+    public static function dejaConnue(string $lien): bool
+    {
+        return OffreImportee::where('cle', hash('sha256', self::normaliserLien($lien)))->exists()
+            || Offre::where('lien_candidature', $lien)->exists();
+    }
+
+    /**
+     * Met une fiche « à valider » si elle est nouvelle et encore ouverte.
+     * « controle » : texte complet lu, pour la détection des arnaques.
+     * Retourne true si la fiche est enregistrée.
+     */
+    public static function ajouterFiche(SourceOffre $source, array $fiche): bool
+    {
+        if (self::dejaConnue($fiche['lien'])) {
             return false;
         }
 
         // Date limite passée : l'annonce ne sert plus à personne
-        if ($annonce['date_limite'] && Carbon::parse($annonce['date_limite'])->lt(today())) {
+        if (!empty($fiche['date_limite']) && Carbon::parse($fiche['date_limite'])->lt(today())) {
             return false;
         }
 
-        $organisme = $annonce['organisme'] ? mb_substr($annonce['organisme'], 0, 150) : null;
-        $doublon = OffreImportee::where('titre', $annonce['titre'])->where('organisme', $organisme)
-            ->where('date_limite', $annonce['date_limite'])->exists()
-            || ($organisme && Offre::whereNull('entreprise_id')->where('titre', $annonce['titre'])->where('organisme', $organisme)->exists());
+        $titre = mb_substr($fiche['titre'], 0, 255);
+        $organisme = !empty($fiche['organisme']) ? mb_substr($fiche['organisme'], 0, 150) : null;
+        $dateLimite = $fiche['date_limite'] ?? null;
+        $doublon = OffreImportee::where('titre', $titre)->where('organisme', $organisme)->where('date_limite', $dateLimite)->exists()
+            || ($organisme && Offre::whereNull('entreprise_id')->where('titre', $titre)->where('organisme', $organisme)->exists());
         if ($doublon) {
             return false;
         }
 
-        $type = self::type($annonce['titre'], $source->type_offre);
-        $resume = self::resume($annonce['texte']);
-
         OffreImportee::create([
             'source_offre_id' => $source->id,
-            'cle' => $cle,
-            'lien' => $annonce['lien'],
-            'titre' => $annonce['titre'],
+            'cle' => hash('sha256', self::normaliserLien($fiche['lien'])),
+            'lien' => $fiche['lien'],
+            'titre' => $titre,
             'organisme' => $organisme,
-            'type' => $type,
-            'pays' => self::pays($annonce['pays']) ?? $source->pays,
-            'date_limite' => $annonce['date_limite'],
-            'resume' => $resume,
-            'signaux' => DetectionArnaque::trouver($annonce['titre'] . "\n" . $annonce['texte']) ?: null,
+            'type' => $fiche['type'],
+            'pays' => $fiche['pays'] ?? null,
+            'location' => isset($fiche['location']) ? mb_substr($fiche['location'], 0, 255) : null,
+            'date_limite' => $dateLimite,
+            'resume' => $fiche['resume'] ?? null,
+            'couverture' => $fiche['couverture'] ?? null,
+            'signaux' => DetectionArnaque::trouver($titre . "\n" . ($fiche['resume'] ?? '') . "\n" . ($fiche['controle'] ?? '')) ?: null,
         ]);
 
         return true;
@@ -208,6 +234,7 @@ class CollecteOffres
             'pays' => $champs['pays'],
             'location' => $champs['location'] ?? null,
             'mode_travail' => 'sur_site',
+            'couverture' => $type === 'bourse' ? ($importee->couverture ?: null) : null,
             'remuneration' => $type === 'bourse' ? null : 'a_negocier',
             'duree' => 'À préciser',
             'date_debut' => today()->toDateString(),
@@ -336,7 +363,7 @@ class CollecteOffres
     }
 
     /** Premier pays d'Afrique reconnu (« Guinea, Sierra Leone » -> Guinée) */
-    private static function pays(?string $texte): ?string
+    public static function pays(?string $texte): ?string
     {
         foreach (preg_split('/\s*,\s*/', (string) $texte) as $nom) {
             $nom = trim($nom);

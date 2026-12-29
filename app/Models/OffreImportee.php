@@ -14,11 +14,12 @@ class OffreImportee extends Model
     public const PUBLIEE = 'publiee';
     public const REJETEE = 'rejetee';
 
-    protected $fillable = ['source_offre_id', 'cle', 'lien', 'titre', 'organisme', 'type', 'pays', 'location', 'date_limite', 'resume', 'signaux'];
+    protected $fillable = ['source_offre_id', 'cle', 'lien', 'titre', 'organisme', 'type', 'pays', 'location', 'date_limite', 'resume', 'signaux', 'couverture'];
 
     protected $casts = [
         'date_limite' => 'date:Y-m-d',
         'signaux' => 'array',
+        'couverture' => 'array',
         'decide_le' => 'datetime',
     ];
 

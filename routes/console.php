@@ -115,10 +115,21 @@ Artisan::command('bureau:rappeler-taches', function () {
  * 2 h 45), lecture des flux des sites officiels ; les annonces restent « à valider ».
  */
 Artisan::command('offres:collecter {--source=}', function () {
-    $resultats = \App\Services\CollecteOffres::toutes($this->option('source') ? (int) $this->option('source') : null);
+    $source = $this->option('source') ? (int) $this->option('source') : null;
+    $resultats = \App\Services\CollecteOffres::toutes($source);
     $this->info(array_sum($resultats) . ' nouvelle(s) annonce(s) à valider.');
+    // Pages web : envoyées à l'IA (seulement celles qui ont changé), résultats suivis par offres:collecte-ia-suivre
+    $pages = app(\App\Services\CollecteIa::class)->envoyerPages($source);
+    $this->info("{$pages} page(s) envoyée(s) à l'IA.");
 })->purpose('Lit les flux des sources officielles et met les nouvelles annonces à valider');
 \Illuminate\Support\Facades\Schedule::command('offres:collecter')->dailyAt('04:00')->timezone('Africa/Conakry')->withoutOverlapping();
+
+/* Lecture par l'IA : récupère les lots terminés (quelques minutes à quelques heures) */
+Artisan::command('offres:collecte-ia-suivre', function () {
+    $fiches = app(\App\Services\CollecteIa::class)->suivre();
+    $this->info("{$fiches} annonce(s) lue(s) par l'IA mise(s) à valider.");
+})->purpose("Récupère les réponses de l'IA et met les annonces lues à valider");
+\Illuminate\Support\Facades\Schedule::command('offres:collecte-ia-suivre')->everyFiveMinutes()->withoutOverlapping();
 
 /* Une annonce rejetée est gardée 30 jours (pour ne pas la réimporter), puis effacée */
 Artisan::command('offres:purger-rejetees {--jours=30}', function () {
