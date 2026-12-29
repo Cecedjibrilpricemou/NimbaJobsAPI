@@ -571,6 +571,8 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::delete('admin/sources-offres/{id}', [\App\Http\Controllers\CollecteOffresController::class, 'supprimerSource'])->whereNumber('id')->name('admin.sources_offres.supprimer');
         Route::post('admin/sources-offres/{id}/collecter', [\App\Http\Controllers\CollecteOffresController::class, 'collecter'])->whereNumber('id')
             ->middleware('throttle:10,10,collecte-manuelle')->name('admin.sources_offres.collecter');
+        Route::get('admin/collecte-ia', [\App\Http\Controllers\CollecteOffresController::class, 'etatIa'])->name('admin.collecte_ia');
+        Route::put('admin/collecte-ia', [\App\Http\Controllers\CollecteOffresController::class, 'reglerIa'])->name('admin.collecte_ia.regler');
         Route::get('admin/offres-importees', [\App\Http\Controllers\CollecteOffresController::class, 'annonces'])->name('admin.offres_importees');
         Route::post('admin/offres-importees/{id}/publier', [\App\Http\Controllers\CollecteOffresController::class, 'publier'])->whereNumber('id')->name('admin.offres_importees.publier');
         Route::post('admin/offres-importees/{id}/rejeter', [\App\Http\Controllers\CollecteOffresController::class, 'rejeter'])->whereNumber('id')->name('admin.offres_importees.rejeter');
