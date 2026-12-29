@@ -25,11 +25,15 @@ class OffreImportee extends Model
 
     protected $hidden = ['texte_source'];
 
+    /** Mêmes valeurs par défaut que la base, dès la création */
+    protected $attributes = ['statut' => self::A_VALIDER, 'publiee_auto' => false];
+
     protected $casts = [
         'date_limite' => 'date:Y-m-d',
         'signaux' => 'array',
         'couverture' => 'array',
         'decide_le' => 'datetime',
+        'publiee_auto' => 'boolean',
     ];
 
     public function source(): BelongsTo

@@ -135,11 +135,25 @@ Artisan::command('offres:collecte-ia-suivre', function () {
 
 /* Une annonce rejetée est gardée 30 jours (pour ne pas la réimporter), puis effacée */
 Artisan::command('offres:purger-rejetees {--jours=30}', function () {
-    $total = \App\Models\OffreImportee::where('statut', \App\Models\OffreImportee::REJETEE)
+    // Une annonce publiée puis retirée garde sa trace (pas de réimport, « Remettre en ligne » possible)
+    $total = \App\Models\OffreImportee::where('statut', \App\Models\OffreImportee::REJETEE)->whereNull('offre_id')
         ->where('decide_le', '<', now()->subDays((int) $this->option('jours')))->delete();
     $this->info("{$total} annonce(s) rejetée(s) effacée(s).");
 })->purpose('Efface les annonces collectées rejetées depuis plus de 30 jours');
 \Illuminate\Support\Facades\Schedule::command('offres:purger-rejetees')->dailyAt('04:30')->timezone('Africa/Conakry');
+
+/* I3 — liens « Postuler » des offres reprises : 404/410 deux nuits de suite = offre retirée */
+Artisan::command('offres:verifier-liens', function () {
+    $retirees = \App\Services\QualiteCollecte::verifierLiens();
+    $this->info("{$retirees} offre(s) retirée(s) pour lien mort.");
+})->purpose('Vérifie les liens de candidature des offres reprises et retire les liens morts');
+\Illuminate\Support\Facades\Schedule::command('offres:verifier-liens')->dailyAt('05:00')->timezone('Africa/Conakry')->withoutOverlapping();
+
+/* I3 — le point du matin aux admins (seulement s'il y a du nouveau) */
+Artisan::command('offres:resume-admin', function () {
+    $this->info(\App\Services\QualiteCollecte::envoyerResume() ? 'Résumé envoyé.' : 'Rien de nouveau : pas de résumé.');
+})->purpose("Envoie aux admins le point du matin sur la collecte d'offres");
+\Illuminate\Support\Facades\Schedule::command('offres:resume-admin')->dailyAt('07:30')->timezone('Africa/Conakry');
 
 /*
  * Point 10 — compte administrateur garanti : lancé au démarrage du conteneur
