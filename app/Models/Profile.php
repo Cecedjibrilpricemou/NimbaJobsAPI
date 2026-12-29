@@ -32,7 +32,7 @@ class Profile extends Model
             // Point 4 : contenu du CV généré
             'experiences' => 'array', 'formations' => 'array', 'langues' => 'array', 'liens' => 'array', 'cv_genere_le' => 'datetime',
             // Lot 11.1 : présent dans la CVthèque (choix du candidat)
-            'cvtheque' => 'boolean', 'cvtheque_depuis' => 'datetime',
+            'cvtheque' => 'boolean', 'cvtheque_depuis' => 'datetime', 'cvtheque_cv' => 'boolean',
             // Lot 12 : établissement choisi par le candidat (avec le code de l'établissement)
             'etablissement_depuis' => 'datetime',
         ];
@@ -58,5 +58,11 @@ class Profile extends Model
     public function getAUnCvAttribute(): bool
     {
         return !empty($this->cv);
+    }
+
+    /** CVthèque : les entreprises abonnées peuvent télécharger ce CV (profil visible, accord donné, CV enregistré) */
+    public function cvTelechargeable(): bool
+    {
+        return $this->cvtheque && $this->cvtheque_cv && !empty($this->cv);
     }
 }
