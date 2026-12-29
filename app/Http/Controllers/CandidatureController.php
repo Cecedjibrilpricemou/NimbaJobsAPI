@@ -152,14 +152,16 @@ class CandidatureController extends Controller
 
         $validated = $request->validate([
             'offre_id'          => 'required|integer|exists:offres,id',
-            // La lettre est écrite OU jointe en PDF (l'un des deux est obligatoire)
-            'lettre_motivation' => 'nullable|required_without:lettre|string|min:20|max:5000',
+            // La lettre est écrite, jointe en PDF, ou reprise du profil (l'un des trois est obligatoire)
+            'lettre_motivation' => [\Illuminate\Validation\Rule::requiredIf(fn () => !$request->hasFile('lettre') && !$request->boolean('lettre_profil')),
+                'nullable', 'string', 'min:20', 'max:5000'],
             'lettre'            => self::REGLE_LETTRE,
+            'lettre_profil'     => 'nullable|boolean',
             // Priorité 2 : le CV est facultatif si le profil en contient déjà un
             'cv'                => $this->regleCv(false),
         ], [
             ...self::MESSAGES_LETTRE,
-            'lettre_motivation.required_without' => 'Écrivez votre lettre de motivation ou joignez-la en PDF.',
+            'lettre_motivation.required' => 'Écrivez votre lettre de motivation ou joignez-la en PDF.',
             'offre_id.exists'       => "Cette offre n'existe pas.",
             'lettre_motivation.min' => 'La lettre de motivation doit contenir au moins 20 caractères.',
             'cv.required'           => 'Ajoutez votre CV au format PDF.',
@@ -207,7 +209,19 @@ class CandidatureController extends Controller
             return response()->json(['message' => 'Ajoutez votre CV (PDF) ou enregistrez-en un dans votre profil.'], 422);
         }
 
-        $lettre = $request->hasFile('lettre') ? \App\Support\Fichiers::enregistrer($request->file('lettre'), 'lettres', self::DISQUE_CV) : null;
+        // Lettre : fichier envoyé, sinon copie de la lettre type du profil (si demandé)
+        $lettre = null;
+        if ($request->hasFile('lettre')) {
+            $lettre = \App\Support\Fichiers::enregistrer($request->file('lettre'), 'lettres', self::DISQUE_CV);
+        } elseif ($request->boolean('lettre_profil') && empty($validated['lettre_motivation'])) {
+            $source = \App\Models\Profile::where('user_id', $user->id)->value('lettre');
+            if (!$source || !Storage::disk(self::DISQUE_CV)->exists($source)) {
+                Storage::disk(self::DISQUE_CV)->delete($cv);
+                return response()->json(['message' => 'Aucune lettre enregistrée dans votre profil. Écrivez-la ou joignez-la en PDF.'], 422);
+            }
+            $lettre = 'lettres/' . Str::random(40) . '.pdf';
+            \App\Support\Fichiers::copier($source, $lettre, self::DISQUE_CV);
+        }
 
         try {
             $candidature = Candidature::create([

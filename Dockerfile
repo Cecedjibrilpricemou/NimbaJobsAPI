@@ -13,7 +13,7 @@ ENV PHP_OPCACHE_ENABLE=1 \
     LOG_CHANNEL=stderr
 
 USER root
-RUN install-php-extensions intl
+RUN install-php-extensions intl zip
 USER www-data
 
 WORKDIR /var/www/html
