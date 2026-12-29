@@ -538,6 +538,8 @@ public function publique(string $id)
     $offre->entreprise?->makeHidden('statut');
 
     return response()->json([...$offre->toArray(), 'entreprise_nom' => $offre->nomRecruteur(), 'publie_par' => $offre->auteurPublic(),
+        // Collecte automatique : nom du site officiel d'où vient l'annonce
+        'source_nom' => $offre->source_offre_id ? $offre->source?->nom : null,
         // Lot 2.2 : taux et délai de réponse de l'entreprise (null sous 5 candidatures)
         'reactivite' => $offre->entreprise ? \App\Services\Reactivite::pour($offre->entreprise) : null]);
 }

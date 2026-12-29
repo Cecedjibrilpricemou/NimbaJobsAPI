@@ -111,6 +111,24 @@ Artisan::command('bureau:rappeler-taches', function () {
 \Illuminate\Support\Facades\Schedule::command('bureau:rappeler-taches')->dailyAt('07:00')->withoutOverlapping();
 
 /*
+ * Collecte automatique : chaque nuit à 4 h (après les sauvegardes de 2 h 30 et
+ * 2 h 45), lecture des flux des sites officiels ; les annonces restent « à valider ».
+ */
+Artisan::command('offres:collecter {--source=}', function () {
+    $resultats = \App\Services\CollecteOffres::toutes($this->option('source') ? (int) $this->option('source') : null);
+    $this->info(array_sum($resultats) . ' nouvelle(s) annonce(s) à valider.');
+})->purpose('Lit les flux des sources officielles et met les nouvelles annonces à valider');
+\Illuminate\Support\Facades\Schedule::command('offres:collecter')->dailyAt('04:00')->timezone('Africa/Conakry')->withoutOverlapping();
+
+/* Une annonce rejetée est gardée 30 jours (pour ne pas la réimporter), puis effacée */
+Artisan::command('offres:purger-rejetees {--jours=30}', function () {
+    $total = \App\Models\OffreImportee::where('statut', \App\Models\OffreImportee::REJETEE)
+        ->where('decide_le', '<', now()->subDays((int) $this->option('jours')))->delete();
+    $this->info("{$total} annonce(s) rejetée(s) effacée(s).");
+})->purpose('Efface les annonces collectées rejetées depuis plus de 30 jours');
+\Illuminate\Support\Facades\Schedule::command('offres:purger-rejetees')->dailyAt('04:30')->timezone('Africa/Conakry');
+
+/*
  * Point 10 — compte administrateur garanti : lancé au démarrage du conteneur
  * de l'API (deploy/entrypoint.d/60-admin.sh). Crée l'admin de ADMIN_EMAIL s'il
  * n'existe pas ; ne touche jamais à un admin existant (sauf --reinitialiser).
