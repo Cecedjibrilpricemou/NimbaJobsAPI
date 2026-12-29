@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\User;
 use App\Models\Entreprise;
 use App\Models\Profile;
+use App\Models\Offre;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
@@ -119,6 +120,8 @@ class AuthController extends Controller
             'password' => 'required|string|min:8',
             'type_profil' => ['required', Rule::in(Profile::TYPES)],
             'cgu' => Conditions::REGLE,
+            // Offre (sur le site de l'organisme) d'où vient l'inscription : statistiques admin
+            'offre_origine' => 'nullable|integer',
             ...ProfilCandidat::reglesIdentite(true),
             ...ProfilCandidat::regles($type, true),
         ], [
@@ -142,12 +145,13 @@ class AuthController extends Controller
                 'password' => Hash::make($request->password),
                 'role' => 'etudiant',
             ]);
-            $user->forceFill(Conditions::acceptation())->save();
+            $origine = $request->filled('offre_origine') ? Offre::find((int) $request->input('offre_origine')) : null;
+            $user->forceFill([...Conditions::acceptation(), 'origine_offre_id' => $origine?->seCandidateAilleurs() ? $origine->id : null])->save();
 
             // 3. Profil créé avec l'identité et les informations propres au type
             // (CV, compétences, présentation sont complétés dans "Mon profil")
             Profile::create([
-                ...collect($validator->validated())->except(['email', 'password', 'cgu'])->all(),
+                ...collect($validator->validated())->except(['email', 'password', 'cgu', 'offre_origine'])->all(),
                 'user_id' => $user->id,
             ]);
             

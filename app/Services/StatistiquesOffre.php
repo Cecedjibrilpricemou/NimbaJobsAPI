@@ -24,10 +24,15 @@ class StatistiquesOffre
     public const VUES_MIN_TAUX = 20;
     private const ROBOTS = '/bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|curl|wget|python|headless|lighthouse/i';
 
+    public static function estRobot(string $agent): bool
+    {
+        return (bool) preg_match(self::ROBOTS, $agent);
+    }
+
     public static function compter(Offre $offre, Request $request): bool
     {
         $agent = (string) $request->userAgent();
-        if ($agent === '' || preg_match(self::ROBOTS, $agent)) {
+        if ($agent === '' || self::estRobot($agent)) {
             return false;
         }
         $jour = today()->toDateString();

@@ -83,6 +83,10 @@ class CompteController extends Controller
                     'message_entreprise' => $c->message_entreprise,
                     'cv_joint' => (bool) $c->cv,
                 ])->all();
+            // Candidatures faites sur le site de l'organisme (déclarées par la personne)
+            $donnees['candidatures_sur_site_organisme'] = \App\Models\CandidatureExterne::with('offre:id,titre,organisme')
+                ->where('user_id', $user->id)->latest()->get()
+                ->map(fn ($c) => ['offre' => $c->offre?->titre, 'organisme' => $c->offre?->organisme, 'declaree_le' => $c->created_at?->toIso8601String()])->all();
             // Points 5 et 5 bis : dossiers (stage, embauche, mission)
             $donnees['stages'] = \App\Models\Stage::with('offre:id,titre', 'entreprise:id,nom_entreprise', 'suivis')
                 ->where('etudiant_id', $user->id)->latest()->get()
