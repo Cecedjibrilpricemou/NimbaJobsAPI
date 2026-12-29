@@ -70,6 +70,7 @@ class CollecteOffresController extends Controller
             return response()->json(['message' => 'Lecture lancée : les annonces arrivent dans quelques minutes.', 'nouvelles' => 0, 'source' => $source]);
         }
         $nouvelles = CollecteOffres::source($source);
+        app(CollecteIa::class)->envoyerTraductions($source->id);
         $source->refresh();
 
         if ($source->derniere_erreur) {
@@ -165,6 +166,7 @@ class CollecteOffresController extends Controller
             'type_offre' => ['required', Rule::in(Offre::TYPES)],
             'pays' => ['nullable', Rule::in($type === 'bourse' ? Pays::monde() : ProfilCandidat::PAYS)],
             'active' => 'sometimes|boolean',
+            'traduire' => 'sometimes|boolean',
         ], [
             'url.url' => "L'adresse doit commencer par https://.",
             'url.unique' => 'Cette source existe déjà.',

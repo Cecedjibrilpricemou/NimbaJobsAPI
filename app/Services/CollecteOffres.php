@@ -160,7 +160,19 @@ class CollecteOffres
             'date_limite' => $annonce['date_limite'],
             'resume' => self::resume($annonce['texte']),
             'controle' => $annonce['texte'],
+            // Pas en français : traduite et résumée par l'IA (si la source le demande)
+            'traduire' => $source->traduire && !self::enFrancais($annonce['titre'] . ' ' . $annonce['texte']),
         ]);
+    }
+
+    /** Détection simple par les petits mots les plus courants de chaque langue */
+    public static function enFrancais(string $texte): bool
+    {
+        $mots = array_count_values(preg_split('/[^\p{L}]+/u', mb_strtolower($texte), -1, PREG_SPLIT_NO_EMPTY));
+        $compte = fn (array $liste) => array_sum(array_map(fn ($m) => $mots[$m] ?? 0, $liste));
+
+        return $compte(['le', 'la', 'les', 'des', 'du', 'une', 'et', 'pour', 'dans', 'est', 'sur', 'avec', 'aux', 'au'])
+            >= $compte(['the', 'and', 'of', 'to', 'for', 'with', 'in', 'is', 'on', 'are', 'will', 'be', 'you', 'this']);
     }
 
     /** Annonce déjà importée (ou déjà publiée) à partir de ce lien */
@@ -207,6 +219,8 @@ class CollecteOffres
             'date_limite' => $dateLimite,
             'resume' => $fiche['resume'] ?? null,
             'couverture' => $fiche['couverture'] ?? null,
+            'traduction' => !empty($fiche['traduire']) ? OffreImportee::TRADUCTION_A_FAIRE : null,
+            'texte_source' => !empty($fiche['traduire']) ? mb_substr($fiche['controle'] ?? '', 0, 20000) : null,
             'signaux' => DetectionArnaque::trouver($titre . "\n" . ($fiche['resume'] ?? '') . "\n" . ($fiche['controle'] ?? '')) ?: null,
         ]);
 
