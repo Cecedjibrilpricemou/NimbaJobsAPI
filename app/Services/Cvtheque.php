@@ -3,13 +3,16 @@
 namespace App\Services;
 
 use App\Models\CvthequeContact;
+use App\Models\CvthequeTelechargement;
 use App\Models\Entreprise;
 use App\Models\Profile;
 
 /**
  * Lot 11.1 : CVthèque. Seules les personnes qui l'ont choisi y figurent.
  * Les entreprises avec un pass cherchent et contactent par email (quota sur 30 jours) ;
- * jamais d'email, de téléphone, d'adresse, d'âge ni de genre, ni de fichier CV.
+ * la fiche ne montre jamais d'email, de téléphone, d'adresse, d'âge ni de genre.
+ * Le fichier CV n'est téléchargeable que si la personne l'a autorisé (plafond par jour,
+ * téléchargement en masse limité aux résultats d'une recherche par mot-clé).
  */
 class Cvtheque
 {
@@ -20,6 +23,9 @@ class Cvtheque
     public const JOURS_ENTRE_CONTACTS = 30;
     public const MESSAGE_MIN = 20;
     public const MESSAGE_MAX = 1000;
+    /** Téléchargements de CV : par jour et par entreprise, et par fichier ZIP */
+    public const TELECHARGEMENTS_PAR_JOUR = 500;
+    public const CV_PAR_ZIP = 100;
 
     public static function quota(Entreprise $entreprise): int
     {
@@ -29,6 +35,25 @@ class Cvtheque
     public static function contactsUtilises(Entreprise $entreprise): int
     {
         return CvthequeContact::where('entreprise_id', $entreprise->id)->where('created_at', '>=', now()->subDays(30))->count();
+    }
+
+    public static function telechargementsDuJour(Entreprise $entreprise): int
+    {
+        return CvthequeTelechargement::where('entreprise_id', $entreprise->id)->where('created_at', '>=', today())->count();
+    }
+
+    /** Nom du fichier dans le ZIP : « Comptable - Awa D.pdf » (caractères sûrs seulement) */
+    public static function nomFichier(Profile $p): string
+    {
+        return self::nettoyerNom(trim((string) ($p->metier ?: $p->domaine ?: 'Profil')) . ' - ' . self::nomCourt($p), 'Profil');
+    }
+
+    /** Garde lettres, chiffres, espaces, point, apostrophe et tiret (80 caractères au plus) */
+    public static function nettoyerNom(string $texte, string $parDefaut): string
+    {
+        $texte = preg_replace('/[^\pL\pN .\'-]+/u', ' ', $texte) ?? '';
+        $texte = trim(preg_replace('/\s+/u', ' ', $texte) ?? '', ' .-');
+        return mb_substr($texte !== '' ? $texte : $parDefaut, 0, 80);
     }
 
     /** Prénom et initiale du nom : « Awa D. » */
@@ -59,6 +84,7 @@ class Cvtheque
             'presentation_courte' => $p->presentation_courte,
             'experiences_verifiees' => (int) ($p->experiences_verifiees_count ?? 0),
             'deja_contacte_le' => $dejaContacte,
+            'cv_telechargeable' => $p->cvTelechargeable(),
         ];
     }
 }

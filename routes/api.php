@@ -354,6 +354,10 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::get('entreprise/me/cvtheque', [\App\Http\Controllers\CvthequeController::class, 'chercher'])->middleware('throttle:120,60,cvtheque')->name('cvtheque.chercher');
         Route::post('entreprise/me/cvtheque/{userId}/contacter', [\App\Http\Controllers\CvthequeController::class, 'contacter'])->whereNumber('userId')
             ->middleware('throttle:60,60,cvtheque-contact')->name('cvtheque.contacter');
+        Route::get('entreprise/me/cvtheque/{userId}/cv', [\App\Http\Controllers\CvthequeController::class, 'telechargerCv'])->whereNumber('userId')
+            ->middleware('throttle:120,60,cvtheque-cv')->name('cvtheque.cv');
+        Route::post('entreprise/me/cvtheque/cv-zip', [\App\Http\Controllers\CvthequeController::class, 'telechargerZip'])
+            ->middleware('throttle:20,60,cvtheque-zip')->name('cvtheque.cv-zip');
 
         // Compteurs du tableau de bord entreprise
         Route::get('entrepriseoffre', [AuthController::class, 'nombreOffresPubliees'])->name('entreprise.stats.offres_legacy');

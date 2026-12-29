@@ -76,6 +76,7 @@ class Historique
         'absence_annulee' => ['equipe', 'Absence annulée'],
         // Lot 11.1
         'cvtheque_contact' => ['candidatures', 'Personne contactée depuis la CVthèque'],
+        'cvtheque_telechargement' => ['candidatures', 'CV téléchargé depuis la CVthèque'],
         'role_cree' => ['equipe', 'Rôle créé'],
         'role_modifie' => ['equipe', 'Rôle modifié'],
         'role_supprime' => ['equipe', 'Rôle supprimé'],
