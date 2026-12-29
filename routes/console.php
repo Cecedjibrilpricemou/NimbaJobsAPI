@@ -118,6 +118,8 @@ Artisan::command('offres:collecter {--source=}', function () {
     $source = $this->option('source') ? (int) $this->option('source') : null;
     $resultats = \App\Services\CollecteOffres::toutes($source);
     $this->info(array_sum($resultats) . ' nouvelle(s) annonce(s) à valider.');
+    $traductions = app(\App\Services\CollecteIa::class)->envoyerTraductions($source);
+    $this->info("{$traductions} annonce(s) envoyée(s) à l'IA pour la traduction.");
     // Pages web : envoyées à l'IA (seulement celles qui ont changé), résultats suivis par offres:collecte-ia-suivre
     $pages = app(\App\Services\CollecteIa::class)->envoyerPages($source);
     $this->info("{$pages} page(s) envoyée(s) à l'IA.");

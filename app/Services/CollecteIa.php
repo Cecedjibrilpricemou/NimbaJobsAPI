@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\LectureIa;
 use App\Models\LotIa;
 use App\Models\Offre;
+use App\Models\OffreImportee;
 use App\Models\Parametre;
 use App\Models\SourceOffre;
 use App\Services\Ia\LecteurIa;
@@ -22,6 +23,8 @@ use Illuminate\Support\Facades\Http;
  * 2. Étape « liste » : l'IA repère les annonces de la page (titre + numéro de lien).
  * 3. Étape « détail » : chaque nouvelle annonce est téléchargée et l'IA remplit
  *    la fiche (en français, sans rien inventer). La fiche va « à valider ».
+ * 4. Étape « traduction » (I2.2) : une annonce de flux RSS qui n'est pas en
+ *    français est complétée par l'IA (titre traduit, résumé, champs vérifiés).
  *
  * Le texte des pages n'est que de la donnée : la réponse est contrôlée champ
  * par champ et rien n'est publié sans l'admin. Limites : lectures par jour et
@@ -145,7 +148,35 @@ class CollecteIa
             $contexte[$id] = ['source' => $source->id, 'liens' => $page['liens'], 'empreinte' => $empreinte];
         }
 
-        return $this->envoyerLot('liste', $demandes, $contexte);
+        return count($this->envoyerLot('liste', $demandes, $contexte));
+    }
+
+    // ----- Annonces des flux RSS à traduire -----
+
+    /** Envoie à l'IA les annonces de flux à traduire. Retourne le nombre envoyé. */
+    public function envoyerTraductions(?int $sourceId = null): int
+    {
+        if (!$this->ia->disponible()) {
+            return 0; // elles restent « à traduire » ; l'écran admin dit que la clé manque
+        }
+        $annonces = OffreImportee::with('source')
+            ->where('statut', OffreImportee::A_VALIDER)->where('traduction', OffreImportee::TRADUCTION_A_FAIRE)
+            ->whereHas('source', fn ($q) => $q->where('traduire', true))
+            ->when($sourceId, fn ($q) => $q->where('source_offre_id', $sourceId))
+            ->orderBy('id')->limit(300)->get();
+
+        $demandes = [];
+        $contexte = [];
+        foreach ($annonces as $a) {
+            $id = "traduction-{$a->id}";
+            $demandes[$id] = $this->demandeDetail($a->source, ['texte' => (string) $a->texte_source], $a->titre);
+            $contexte[$id] = ['source' => $a->source_offre_id, 'importee' => $a->id, 'lien' => $a->lien, 'titre' => $a->titre];
+        }
+        $envoyees = $this->envoyerLot('traduction', $demandes, $contexte);
+        OffreImportee::whereIn('id', array_map(fn ($id) => $contexte[$id]['importee'], $envoyees))
+            ->update(['traduction' => OffreImportee::TRADUCTION_EN_COURS]);
+
+        return count($envoyees);
     }
 
     // ----- Suivi des lots (toutes les 5 minutes) -----
@@ -163,6 +194,7 @@ class CollecteIa
                 if ($lot->created_at->lt(now()->subDays(2))) {
                     $lot->forceFill(['statut' => 'erreur', 'termine_le' => now()])->save();
                     $lot->lectures()->where('resultat', 'en_attente')->update(['resultat' => 'erreur', 'cout' => 0]);
+                    $this->traductionsSansReponse($lot);
                 }
                 continue;
             }
@@ -184,6 +216,10 @@ class CollecteIa
                 if (!$source) {
                     continue;
                 }
+                if ($lot->etape === 'traduction') {
+                    $this->traiterTraduction($ctx, $r['statut'] === 'ok' ? $r['donnees'] : null);
+                    continue;
+                }
                 if ($r['statut'] !== 'ok') {
                     $this->noterErreur($source, self::messageEchec($r['statut']), relire: $lot->etape === 'detail');
                     continue;
@@ -197,6 +233,7 @@ class CollecteIa
             }
             // Réponses manquantes : rien n'est facturé pour elles
             $lot->lectures()->where('resultat', 'en_attente')->update(['resultat' => 'erreur', 'cout' => 0]);
+            $this->traductionsSansReponse($lot);
             $lot->forceFill(['statut' => 'termine', 'termine_le' => now()])->save();
 
             $this->envoyerLot('detail', $suite['demandes'], $suite['contexte']);
@@ -249,15 +286,59 @@ class CollecteIa
 
     private function traiterDetail(SourceOffre $source, array $ctx, array $d): bool
     {
-        if (($d['est_une_annonce'] ?? false) !== true) {
-            return false;
+        $fiche = $this->ficheDepuis($d, $source->type_offre, $source->pays);
+
+        return $fiche !== null && CollecteOffres::ajouterFiche($source, [...$fiche, 'titre' => $fiche['titre'] ?? $ctx['titre'], 'lien' => $ctx['lien']]);
+    }
+
+    /** Annonce de flux traduite : complétée seulement si l'admin n'a encore rien décidé */
+    private function traiterTraduction(array $ctx, ?array $d): void
+    {
+        $annonce = OffreImportee::find($ctx['importee']);
+        if (!$annonce || $annonce->statut !== OffreImportee::A_VALIDER || $annonce->traduction !== OffreImportee::TRADUCTION_EN_COURS) {
+            return;
         }
-        $type = in_array($d['type'] ?? null, self::TYPES, true) ? $d['type'] : $source->type_offre;
+        if ($d === null) {
+            $annonce->forceFill(['traduction' => OffreImportee::TRADUCTION_ECHEC, 'texte_source' => null])->save();
+
+            return;
+        }
+        $fiche = $this->ficheDepuis($d, $annonce->type, $annonce->pays);
+        $champs = $fiche === null ? [] : array_filter([
+            'titre' => $fiche['titre'],
+            'organisme' => $fiche['organisme'] ?? $annonce->organisme,
+            'type' => $fiche['type'],
+            'pays' => $fiche['pays'],
+            'location' => $fiche['location'],
+            'date_limite' => $fiche['date_limite'],
+            'resume' => $fiche['resume'],
+            'couverture' => $fiche['couverture'],
+        ], fn ($v) => $v !== null);
+        $annonce->forceFill([...$champs, 'traduction' => OffreImportee::TRADUCTION_FAITE, 'texte_source' => null])->save();
+    }
+
+    private function traductionsSansReponse(LotIa $lot): void
+    {
+        if ($lot->etape !== 'traduction') {
+            return;
+        }
+        OffreImportee::whereIn('id', collect($lot->demandes)->pluck('importee')->filter()->all())
+            ->where('traduction', OffreImportee::TRADUCTION_EN_COURS)
+            ->update(['traduction' => OffreImportee::TRADUCTION_ECHEC, 'texte_source' => null]);
+    }
+
+    /** Réponse de l'IA contrôlée champ par champ (null : ce n'est pas une annonce) */
+    private function ficheDepuis(array $d, string $typeParDefaut, ?string $paysParDefaut): ?array
+    {
+        if (($d['est_une_annonce'] ?? false) !== true) {
+            return null;
+        }
+        $type = in_array($d['type'] ?? null, self::TYPES, true) ? $d['type'] : $typeParDefaut;
         $paysValides = $type === 'bourse' ? Pays::monde() : ProfilCandidat::PAYS;
         $pays = is_string($d['pays'] ?? null) ? trim($d['pays']) : null;
         if (!in_array($pays, $paysValides, true)) {
             $pays = CollecteOffres::pays($pays);
-            $pays = in_array($pays, $paysValides, true) ? $pays : (in_array($source->pays, $paysValides, true) ? $source->pays : null);
+            $pays = in_array($pays, $paysValides, true) ? $pays : (in_array($paysParDefaut, $paysValides, true) ? $paysParDefaut : null);
         }
 
         $date = null;
@@ -275,9 +356,8 @@ class CollecteIa
 
         $texte = fn ($v, $max) => is_string($v) && trim($v) !== '' ? mb_substr(trim(strip_tags($v)), 0, $max) : null;
 
-        return CollecteOffres::ajouterFiche($source, [
-            'titre' => $texte($d['titre'] ?? null, 255) ?? $ctx['titre'],
-            'lien' => $ctx['lien'],
+        return [
+            'titre' => $texte($d['titre'] ?? null, 255),
             'organisme' => $texte($d['organisme'] ?? null, 150),
             'type' => $type,
             'pays' => $pays,
@@ -285,15 +365,16 @@ class CollecteIa
             'date_limite' => $date,
             'resume' => $texte($d['resume'] ?? null, 800),
             'couverture' => $couverture,
-        ]);
+        ];
     }
 
     // ----- Envoi d'un lot, avec les limites -----
 
-    private function envoyerLot(string $etape, array $demandes, array $contexte): int
+    /** Retourne les demandes réellement envoyées */
+    private function envoyerLot(string $etape, array $demandes, array $contexte): array
     {
         if (!$demandes) {
-            return 0;
+            return [];
         }
         $r = self::reglages();
         $modele = $r['modele'];
@@ -318,7 +399,7 @@ class CollecteIa
             $reserve += $maximum;
         }
         if (!$gardees) {
-            return 0;
+            return [];
         }
 
         try {
@@ -331,7 +412,7 @@ class CollecteIa
                 }
             }
 
-            return 0;
+            return [];
         }
 
         $lot = LotIa::create(['lot' => $identifiant, 'etape' => $etape, 'modele' => $modele,
@@ -341,7 +422,7 @@ class CollecteIa
                 'cout' => self::cout($modele, self::jetonsEstimes($d['consigne'] . $d['texte']), $d['max'])]);
         }
 
-        return count($gardees);
+        return array_keys($gardees);
     }
 
     public static function cout(string $modele, int $entree, int $sortie): float

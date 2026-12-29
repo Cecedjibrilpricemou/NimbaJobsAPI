@@ -14,7 +14,16 @@ class OffreImportee extends Model
     public const PUBLIEE = 'publiee';
     public const REJETEE = 'rejetee';
 
-    protected $fillable = ['source_offre_id', 'cle', 'lien', 'titre', 'organisme', 'type', 'pays', 'location', 'date_limite', 'resume', 'signaux', 'couverture'];
+    /** Traduction par l'IA d'une annonce de flux qui n'est pas en français */
+    public const TRADUCTION_A_FAIRE = 'a_faire';
+    public const TRADUCTION_EN_COURS = 'en_cours';
+    public const TRADUCTION_FAITE = 'faite';
+    public const TRADUCTION_ECHEC = 'echec';
+
+    protected $fillable = ['source_offre_id', 'cle', 'lien', 'titre', 'organisme', 'type', 'pays', 'location', 'date_limite', 'resume', 'signaux', 'couverture',
+        'traduction', 'texte_source'];
+
+    protected $hidden = ['texte_source'];
 
     protected $casts = [
         'date_limite' => 'date:Y-m-d',
