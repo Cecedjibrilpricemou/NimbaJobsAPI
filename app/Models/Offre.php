@@ -283,6 +283,12 @@ class Offre extends Model
         return $this->type === self::TYPE_PETIT_BOULOT;
     }
 
+    /** On postule sur le site de l'organisme (lien externe, ou offre sans entreprise inscrite) */
+    public function seCandidateAilleurs(): bool
+    {
+        return !$this->estPetitBoulot() && (!empty($this->lien_candidature) || !$this->entreprise_id);
+    }
+
     /**
      * Ce que le public voit de la personne qui publie : prénom, initiale du nom
      * et ville, jamais l'email ni le nom complet. Null si ce n'est pas un particulier.

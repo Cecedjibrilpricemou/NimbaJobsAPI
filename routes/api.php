@@ -109,6 +109,7 @@ Route::get('offresafficher', [OffreController::class, 'toutesLesOffresPaginees']
 // Priorité 2 : pages publiques partageables (offre, entreprise)
 Route::get('public/offres/{id}', [OffreController::class, 'publique'])->whereNumber('id')->name('public.offres.show');
 // Lot 11.1 : le navigateur signale l'ouverture de l'offre (compteur de vues par jour)
+Route::post('public/offres/{id}/clic-externe', [\App\Http\Controllers\OffresExternesController::class, 'clic'])->whereNumber('id')->middleware('throttle:120,1,clics-externes')->name('public.offres.clic_externe');
 Route::post('public/offres/{id}/vue', [\App\Http\Controllers\StatistiquesOffreController::class, 'vue'])->whereNumber('id')->middleware('throttle:120,1,vues-offres')->name('public.offres.vue');
 // Lot 11.2 : suivi d'un parrainage Plus (chiffres seulement, lien secret remis à l'organisation)
 Route::get('public/parrainages/{jeton}', [\App\Http\Controllers\PlusController::class, 'suivi'])->where('jeton', '[A-Za-z0-9]{40}')->middleware('throttle:30,1,parrainage-suivi')->name('public.parrainage');
@@ -240,6 +241,12 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         // Lot 11.1 : figurer ou non dans la CVthèque, voir qui a contacté
         Route::get('cvtheque', [\App\Http\Controllers\CvthequeController::class, 'moi'])->name('etudiant.cvtheque');
         Route::put('cvtheque', [\App\Http\Controllers\CvthequeController::class, 'reglage'])->middleware('throttle:30,60,cvtheque-reglage')->name('etudiant.cvtheque.modifier');
+        // Offres sur le site de l'organisme : « J'ai postulé », suivi dans Mes candidatures
+        Route::get('candidatures-externes', [\App\Http\Controllers\OffresExternesController::class, 'mesCandidatures'])->name('etudiant.candidatures_externes');
+        Route::post('offres/{id}/postule-ailleurs', [\App\Http\Controllers\OffresExternesController::class, 'declarer'])->whereNumber('id')
+            ->middleware('throttle:60,60,postule-ailleurs')->name('etudiant.postule_ailleurs');
+        Route::delete('offres/{id}/postule-ailleurs', [\App\Http\Controllers\OffresExternesController::class, 'retirer'])->whereNumber('id')
+            ->middleware('throttle:60,60,postule-ailleurs')->name('etudiant.postule_ailleurs.retirer');
         // Lot 11.2 : formule Plus
         Route::get('plus', [\App\Http\Controllers\PlusController::class, 'show'])->name('etudiant.plus');
         Route::post('plus/code', [\App\Http\Controllers\PlusController::class, 'code'])->middleware('throttle:10,60,plus-code')->name('etudiant.plus.code');
@@ -554,6 +561,8 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
 
         // Point 18 : tableau de bord d'impact (agrégats uniquement)
         Route::get('admin/impact', \App\Http\Controllers\ImpactController::class)->middleware('throttle:statistiques')->name('admin.impact');
+        // Offres sur le site de l'organisme : clics, comptes créés, candidatures déclarées
+        Route::get('admin/offres-externes', [\App\Http\Controllers\OffresExternesController::class, 'statistiques'])->middleware('throttle:statistiques')->name('admin.offres_externes');
 
         // Lot Confiance : offres signalées ou en vérification, décisions, signaux d'arnaque
         Route::get('admin/signalements', [\App\Http\Controllers\SignalementController::class, 'index'])->name('admin.signalements');
