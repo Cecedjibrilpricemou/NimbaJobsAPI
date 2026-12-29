@@ -7,6 +7,7 @@ use App\Models\OffreImportee;
 use App\Models\SourceOffre;
 use App\Services\CollecteIa;
 use App\Services\CollecteOffres;
+use App\Services\QualiteCollecte;
 use App\Support\Pays;
 use App\Support\ProfilCandidat;
 use Illuminate\Http\Request;
@@ -27,6 +28,9 @@ class CollecteOffresController extends Controller
             'importees as a_valider' => fn ($q) => $q->where('statut', OffreImportee::A_VALIDER),
             'importees as publiees' => fn ($q) => $q->where('statut', OffreImportee::PUBLIEE),
         ])->orderBy('nom')->get();
+        // I3 : chiffres des 30 derniers jours et alerte qualité
+        $stats = QualiteCollecte::statistiques();
+        $sources->each(fn ($s) => $s->setAttribute('stats', $stats[$s->id] ?? null));
 
         return response()->json(['sources' => $sources]);
     }
@@ -96,11 +100,15 @@ class CollecteOffresController extends Controller
             'modele' => ['required', Rule::in(array_keys(CollecteIa::MODELES))],
             'limite_jour' => 'required|integer|min:0|max:500',
             'budget_mois' => 'required|numeric|min:0|max:1000',
+            'resume_email' => 'sometimes|boolean',
         ], [
             'limite_jour.max' => '500 lectures par jour au maximum.',
             'budget_mois.max' => '1000 $ par mois au maximum.',
         ]);
         CollecteIa::enregistrerReglages($donnees);
+        if (array_key_exists('resume_email', $donnees)) {
+            QualiteCollecte::activerResume((bool) $donnees['resume_email']);
+        }
 
         return response()->json(['message' => 'Réglages enregistrés.', ...$ia->etat()]);
     }
@@ -148,6 +156,38 @@ class CollecteOffresController extends Controller
         return response()->json(['message' => 'Offre publiée.', 'offre_id' => $offre->id]);
     }
 
+    /** « Retirer » une annonce publiée (souvent publiée automatiquement) */
+    public function retirer(int $id)
+    {
+        $importee = OffreImportee::with('offre')->where('statut', OffreImportee::PUBLIEE)->findOrFail($id);
+        QualiteCollecte::retirer($importee);
+
+        return response()->json(['message' => "Offre retirée du site. L'annonce ne sera pas réimportée."]);
+    }
+
+    /** Offres reprises retirées : lien mort ou retrait par l'admin */
+    public function retirees()
+    {
+        $offres = Offre::with('source:id,nom')->whereNotNull('source_offre_id')->whereNotNull('retrait_collecte')
+            ->where('moderation', Offre::MODERATION_RETIREE)->latest('moderation_decide_le')->paginate(20);
+        $offres->getCollection()->transform(fn (Offre $o) => [
+            'id' => $o->id, 'titre' => $o->titre, 'organisme' => $o->organisme, 'type' => $o->type, 'pays' => $o->pays,
+            'lien' => $o->lien_candidature, 'raison' => $o->retrait_collecte, 'retiree_le' => $o->moderation_decide_le,
+            'source' => $o->source ? ['id' => $o->source->id, 'nom' => $o->source->nom] : null,
+        ]);
+
+        return response()->json($offres);
+    }
+
+    public function remettre(int $id)
+    {
+        $offre = Offre::whereNotNull('source_offre_id')->whereNotNull('retrait_collecte')
+            ->where('moderation', Offre::MODERATION_RETIREE)->findOrFail($id);
+        QualiteCollecte::remettreEnLigne($offre);
+
+        return response()->json(['message' => 'Offre remise en ligne.']);
+    }
+
     public function rejeter(int $id)
     {
         $importee = OffreImportee::where('statut', OffreImportee::A_VALIDER)->findOrFail($id);
@@ -167,6 +207,7 @@ class CollecteOffresController extends Controller
             'pays' => ['nullable', Rule::in($type === 'bourse' ? Pays::monde() : ProfilCandidat::PAYS)],
             'active' => 'sometimes|boolean',
             'traduire' => 'sometimes|boolean',
+            'publier_auto' => 'sometimes|boolean',
         ], [
             'url.url' => "L'adresse doit commencer par https://.",
             'url.unique' => 'Cette source existe déjà.',
