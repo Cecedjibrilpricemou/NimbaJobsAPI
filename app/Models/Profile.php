@@ -15,15 +15,15 @@ class Profile extends Model
 
     protected $guarded = ['id'];
 
-    /** Le chemin interne du CV n'est jamais exposé : on indique seulement s'il existe */
-    protected $hidden = ['cv'];
+    /** Les chemins internes du CV et de la lettre type ne sont jamais exposés : on indique seulement s'ils existent */
+    protected $hidden = ['cv', 'lettre'];
 
     /**
      * Jamais montrés aux entreprises : le genre et l'âge sont les premiers
      * critères de discrimination à l'embauche. Visibles par le candidat et l'admin.
      */
     public const MASQUES_RECRUTEUR = ['sexe', 'date_naissance'];
-    protected $appends = ['a_un_cv'];
+    protected $appends = ['a_un_cv', 'a_une_lettre'];
 
     protected function casts(): array
     {
@@ -64,5 +64,10 @@ class Profile extends Model
     public function cvTelechargeable(): bool
     {
         return $this->cvtheque && $this->cvtheque_cv && !empty($this->cv);
+    }
+
+    public function getAUneLettreAttribute(): bool
+    {
+        return !empty($this->lettre);
     }
 }

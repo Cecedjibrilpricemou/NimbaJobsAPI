@@ -267,6 +267,55 @@ class ProfileController extends Controller
         return response()->json(['message' => 'CV retiré de votre profil.'], 200);
     }
 
+    /* ---------------- Lettre de motivation type enregistrée dans le profil ---------------- */
+
+    /** Enregistre (ou remplace) la lettre type : PDF, 2 Mo max. */
+    public function envoyerLettre(Request $request)
+    {
+        $request->validate(
+            ['lettre' => 'required|file|mimes:pdf|max:2048'],
+            ['lettre.required' => 'Choisissez un fichier PDF.', 'lettre.mimes' => 'La lettre doit être un fichier PDF.',
+             'lettre.file' => 'La lettre doit être un fichier PDF.', 'lettre.max' => 'La lettre ne doit pas dépasser 2 Mo.']
+        );
+
+        $profile = Profile::firstOrCreate(['user_id' => Auth::id()]);
+        $ancien = $profile->lettre;
+
+        $profile->update(['lettre' => \App\Support\Fichiers::enregistrer($request->file('lettre'), 'lettres-profils', self::DISQUE_CV)]);
+
+        // Les candidatures gardent leur propre copie
+        if ($ancien) {
+            Storage::disk(self::DISQUE_CV)->delete($ancien);
+        }
+
+        return response()->json(['message' => 'Lettre enregistrée dans votre profil.', 'profile' => $profile->fresh()], 200);
+    }
+
+    /** Télécharge sa propre lettre type. */
+    public function telechargerLettre()
+    {
+        $profile = Profile::where('user_id', Auth::id())->first();
+
+        if (!$profile?->lettre || !Storage::disk(self::DISQUE_CV)->exists($profile->lettre)) {
+            return response()->json(['message' => 'Aucune lettre enregistrée.'], 404);
+        }
+
+        return Storage::disk(self::DISQUE_CV)->download($profile->lettre, 'ma-lettre-de-motivation.pdf');
+    }
+
+    /** Retire la lettre type du profil. */
+    public function supprimerLettre()
+    {
+        $profile = Profile::where('user_id', Auth::id())->first();
+
+        if ($profile?->lettre) {
+            Storage::disk(self::DISQUE_CV)->delete($profile->lettre);
+            $profile->update(['lettre' => null]);
+        }
+
+        return response()->json(['message' => 'Lettre retirée de votre profil.'], 200);
+    }
+
 public function updateParametreEntreprise(Request $request)
 {
     $entreprise = Auth::user()->entreprise;

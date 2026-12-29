@@ -44,7 +44,7 @@ class CompteController extends Controller
 
         if ($user->profile) {
             $donnees['profil'] = collect($user->profile->toArray())
-                ->except(['id', 'user_id', 'cv'])->all();
+                ->except(['id', 'user_id', 'cv', 'lettre'])->all();
         }
 
         // Lot A3.1 : vérification d'identité (sans le fichier, qui reste privé)
