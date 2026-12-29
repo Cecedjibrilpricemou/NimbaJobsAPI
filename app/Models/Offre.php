@@ -177,7 +177,7 @@ class Offre extends Model
      * Détails internes de la vérification : visibles de l'admin seulement
      * (le motif d'une détection ne doit pas apprendre aux fraudeurs quels mots éviter).
      */
-    protected $hidden = ['moderation_motif', 'signaux_acceptes', 'moderation_decide_par', 'auteur', 'mandat'];
+    protected $hidden = ['moderation_motif', 'signaux_acceptes', 'moderation_decide_par', 'auteur', 'mandat', 'lien_verifie_le', 'lien_mort_le', 'retrait_collecte'];
 
     /** Lot 2.1 : état des candidatures, calculé pour le front */
     protected $appends = ['candidatures_closes', 'limite_candidature', 'a_la_une', 'pour_client'];
@@ -239,6 +239,8 @@ class Offre extends Model
             'couverture' => 'array',
             'signaux_acceptes' => 'array',
             'moderation_decide_le' => 'datetime',
+            'lien_verifie_le' => 'datetime',
+            'lien_mort_le' => 'date',
             'debut_le' => 'datetime',
             'fin_le' => 'datetime',
             'nombre_personnes' => 'integer',
@@ -324,7 +326,8 @@ class Offre extends Model
      * candidats) : compte auteur, mandat du cabinet, décision de modération,
      * crédit utilisé, date d'envoi des clôtures.
      */
-    public const CHAMPS_INTERNES = ['user_id', 'mandat_id', 'moderation', 'moderation_decision', 'moderation_decide_le', 'credit_utilise', 'cloture_notifiee_le', 'source_offre_id'];
+    public const CHAMPS_INTERNES = ['user_id', 'mandat_id', 'moderation', 'moderation_decision', 'moderation_decide_le', 'credit_utilise', 'cloture_notifiee_le', 'source_offre_id',
+        'lien_verifie_le', 'lien_mort_le', 'retrait_collecte'];
 
     /** Version publique de l'offre (sans CHAMPS_INTERNES) */
     public function pourPublic(): static

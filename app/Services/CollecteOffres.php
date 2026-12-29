@@ -207,7 +207,7 @@ class CollecteOffres
             return false;
         }
 
-        OffreImportee::create([
+        $annonce = OffreImportee::create([
             'source_offre_id' => $source->id,
             'cle' => hash('sha256', self::normaliserLien($fiche['lien'])),
             'lien' => $fiche['lien'],
@@ -223,6 +223,9 @@ class CollecteOffres
             'texte_source' => !empty($fiche['traduire']) ? mb_substr($fiche['controle'] ?? '', 0, 20000) : null,
             'signaux' => DetectionArnaque::trouver($titre . "\n" . ($fiche['resume'] ?? '') . "\n" . ($fiche['controle'] ?? '')) ?: null,
         ]);
+        // Source de confiance : publiée tout de suite si l'annonce est complète et sûre
+        $annonce->setRelation('source', $source);
+        QualiteCollecte::publierSiConfiance($annonce);
 
         return true;
     }

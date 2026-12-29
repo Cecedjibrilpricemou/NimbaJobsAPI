@@ -90,6 +90,7 @@ class CollecteIa
             'cout_mois' => round($coutMois, 4),
             'budget_restant' => round(max(0, $r['budget_mois'] - $coutMois), 4),
             'en_cours' => LotIa::where('statut', 'en_cours')->count(),
+            'resume_email' => QualiteCollecte::resumeActif(),
         ];
     }
 
@@ -315,6 +316,7 @@ class CollecteIa
             'couverture' => $fiche['couverture'],
         ], fn ($v) => $v !== null);
         $annonce->forceFill([...$champs, 'traduction' => OffreImportee::TRADUCTION_FAITE, 'texte_source' => null])->save();
+        QualiteCollecte::publierSiConfiance($annonce);
     }
 
     private function traductionsSansReponse(LotIa $lot): void

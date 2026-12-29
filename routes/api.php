@@ -576,6 +576,9 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::get('admin/offres-importees', [\App\Http\Controllers\CollecteOffresController::class, 'annonces'])->name('admin.offres_importees');
         Route::post('admin/offres-importees/{id}/publier', [\App\Http\Controllers\CollecteOffresController::class, 'publier'])->whereNumber('id')->name('admin.offres_importees.publier');
         Route::post('admin/offres-importees/{id}/rejeter', [\App\Http\Controllers\CollecteOffresController::class, 'rejeter'])->whereNumber('id')->name('admin.offres_importees.rejeter');
+        Route::post('admin/offres-importees/{id}/retirer', [\App\Http\Controllers\CollecteOffresController::class, 'retirer'])->whereNumber('id')->name('admin.offres_importees.retirer');
+        Route::get('admin/offres-collectees/retirees', [\App\Http\Controllers\CollecteOffresController::class, 'retirees'])->name('admin.offres_collectees.retirees');
+        Route::post('admin/offres-collectees/{id}/remettre', [\App\Http\Controllers\CollecteOffresController::class, 'remettre'])->whereNumber('id')->name('admin.offres_collectees.remettre');
 
         // Lot Confiance : offres signalées ou en vérification, décisions, signaux d'arnaque
         Route::get('admin/signalements', [\App\Http\Controllers\SignalementController::class, 'index'])->name('admin.signalements');
