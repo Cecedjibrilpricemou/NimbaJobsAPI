@@ -564,6 +564,17 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         // Offres sur le site de l'organisme : clics, comptes créés, candidatures déclarées
         Route::get('admin/offres-externes', [\App\Http\Controllers\OffresExternesController::class, 'statistiques'])->middleware('throttle:statistiques')->name('admin.offres_externes');
 
+        // Collecte automatique : sources officielles et annonces à valider
+        Route::get('admin/sources-offres', [\App\Http\Controllers\CollecteOffresController::class, 'sources'])->name('admin.sources_offres');
+        Route::post('admin/sources-offres', [\App\Http\Controllers\CollecteOffresController::class, 'creerSource'])->name('admin.sources_offres.creer');
+        Route::put('admin/sources-offres/{id}', [\App\Http\Controllers\CollecteOffresController::class, 'modifierSource'])->whereNumber('id')->name('admin.sources_offres.modifier');
+        Route::delete('admin/sources-offres/{id}', [\App\Http\Controllers\CollecteOffresController::class, 'supprimerSource'])->whereNumber('id')->name('admin.sources_offres.supprimer');
+        Route::post('admin/sources-offres/{id}/collecter', [\App\Http\Controllers\CollecteOffresController::class, 'collecter'])->whereNumber('id')
+            ->middleware('throttle:10,10,collecte-manuelle')->name('admin.sources_offres.collecter');
+        Route::get('admin/offres-importees', [\App\Http\Controllers\CollecteOffresController::class, 'annonces'])->name('admin.offres_importees');
+        Route::post('admin/offres-importees/{id}/publier', [\App\Http\Controllers\CollecteOffresController::class, 'publier'])->whereNumber('id')->name('admin.offres_importees.publier');
+        Route::post('admin/offres-importees/{id}/rejeter', [\App\Http\Controllers\CollecteOffresController::class, 'rejeter'])->whereNumber('id')->name('admin.offres_importees.rejeter');
+
         // Lot Confiance : offres signalées ou en vérification, décisions, signaux d'arnaque
         Route::get('admin/signalements', [\App\Http\Controllers\SignalementController::class, 'index'])->name('admin.signalements');
         Route::post('admin/signalements/{id}/decision', [\App\Http\Controllers\SignalementController::class, 'decider'])->whereNumber('id')->name('admin.signalements.decision');
