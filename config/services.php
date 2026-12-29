@@ -49,5 +49,10 @@ return [
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
         'redirect'      => env('GOOGLE_REDIRECT_URI'),
     ],
+    // Lecture des pages des sites officiels par l'IA (collecte d'offres).
+    // Clé ajoutée UNIQUEMENT dans Dokploy ; sans clé, la lecture reste en pause.
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+    ],
 
 ];

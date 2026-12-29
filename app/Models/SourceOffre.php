@@ -10,9 +10,12 @@ class SourceOffre extends Model
 {
     protected $table = 'sources_offres';
 
-    public const FORMATS = ['rss'];
+    /** rss : flux lu sans IA ; page : page web lue par l'IA (I2) */
+    public const FORMATS = ['rss', 'page'];
 
     protected $fillable = ['nom', 'format', 'url', 'type_offre', 'pays', 'active'];
+
+    protected $hidden = ['empreinte_page'];
 
     protected $casts = [
         'active' => 'boolean',
