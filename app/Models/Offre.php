@@ -324,7 +324,7 @@ class Offre extends Model
      * candidats) : compte auteur, mandat du cabinet, décision de modération,
      * crédit utilisé, date d'envoi des clôtures.
      */
-    public const CHAMPS_INTERNES = ['user_id', 'mandat_id', 'moderation', 'moderation_decision', 'moderation_decide_le', 'credit_utilise', 'cloture_notifiee_le'];
+    public const CHAMPS_INTERNES = ['user_id', 'mandat_id', 'moderation', 'moderation_decision', 'moderation_decide_le', 'credit_utilise', 'cloture_notifiee_le', 'source_offre_id'];
 
     /** Version publique de l'offre (sans CHAMPS_INTERNES) */
     public function pourPublic(): static
@@ -333,6 +333,12 @@ class Offre extends Model
     }
 
     public const AVEC_AUTEUR = ['auteur:id,bloque_le', 'auteur.profile:id,user_id,prenom,nom,ville', 'mandat:id,client_id', 'mandat.client:id,nom'];
+
+    /** Collecte automatique : site officiel d'où vient l'annonce */
+    public function source(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(SourceOffre::class, 'source_offre_id');
+    }
 
     /** Lot 11.1 : vues de la page publique, un compteur par jour */
     public function vues(): HasMany
