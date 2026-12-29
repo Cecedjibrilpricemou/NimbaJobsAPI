@@ -281,6 +281,10 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::get('profile/cv', [ProfileController::class, 'telechargerCv'])->name('profile.cv.show');
         Route::post('profile/cv', [ProfileController::class, 'envoyerCv'])->name('profile.cv.store');
         Route::delete('profile/cv', [ProfileController::class, 'supprimerCv'])->name('profile.cv.destroy');
+        // Lettre de motivation type, réutilisable comme le CV
+        Route::get('profile/lettre', [ProfileController::class, 'telechargerLettre'])->name('profile.lettre.show');
+        Route::post('profile/lettre', [ProfileController::class, 'envoyerLettre'])->name('profile.lettre.store');
+        Route::delete('profile/lettre', [ProfileController::class, 'supprimerLettre'])->name('profile.lettre.destroy');
 
         // Point 4 : générateur de CV (aperçu et PDF à partir du profil)
         Route::get('cv', [\App\Http\Controllers\CvController::class, 'show'])->name('cv.show');
