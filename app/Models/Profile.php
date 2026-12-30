@@ -15,15 +15,15 @@ class Profile extends Model
 
     protected $guarded = ['id'];
 
-    /** Les chemins internes du CV et de la lettre type ne sont jamais exposés : on indique seulement s'ils existent */
-    protected $hidden = ['cv', 'lettre'];
+    /** Les chemins internes du CV, de la lettre type et de la photo ne sont jamais exposés : on indique seulement s'ils existent */
+    protected $hidden = ['cv', 'lettre', 'photo'];
 
     /**
      * Jamais montrés aux entreprises : le genre et l'âge sont les premiers
      * critères de discrimination à l'embauche. Visibles par le candidat et l'admin.
      */
     public const MASQUES_RECRUTEUR = ['sexe', 'date_naissance'];
-    protected $appends = ['a_un_cv', 'a_une_lettre'];
+    protected $appends = ['a_un_cv', 'a_une_lettre', 'a_une_photo'];
 
     protected function casts(): array
     {
@@ -35,6 +35,8 @@ class Profile extends Model
             'cvtheque' => 'boolean', 'cvtheque_depuis' => 'datetime', 'cvtheque_cv' => 'boolean',
             // Lot 12 : établissement choisi par le candidat (avec le code de l'établissement)
             'etablissement_depuis' => 'datetime',
+            // Photo du profil : mise sur le CV au choix d'un candidat « Professionnel »
+            'photo_cv' => 'boolean',
         ];
     }
 
@@ -69,5 +71,24 @@ class Profile extends Model
     public function getAUneLettreAttribute(): bool
     {
         return !empty($this->lettre);
+    }
+
+    public function getAUnePhotoAttribute(): bool
+    {
+        return !empty($this->photo);
+    }
+
+    /** Seul le type « Professionnel » peut mettre sa photo sur son CV */
+    public function photoPossibleSurCv(): bool
+    {
+        return $this->type_profil === 'professionnel' && !empty($this->photo);
+    }
+
+    /** Photo en data URI (CV, export), ou null si absente */
+    public function photoEnDataUri(): ?string
+    {
+        if (empty($this->photo)) return null;
+        $octets = \Illuminate\Support\Facades\Storage::disk('local')->get($this->photo);
+        return $octets ? 'data:image/jpeg;base64,' . base64_encode($octets) : null;
     }
 }

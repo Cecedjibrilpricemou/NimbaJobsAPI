@@ -45,6 +45,8 @@ class CompteController extends Controller
         if ($user->profile) {
             $donnees['profil'] = collect($user->profile->toArray())
                 ->except(['id', 'user_id', 'cv', 'lettre'])->all();
+            // La photo elle-même (image JPEG en texte), pas son emplacement interne
+            if ($photo = $user->profile->photoEnDataUri()) $donnees['profil']['photo'] = $photo;
         }
 
         // Lot A3.1 : vérification d'identité (sans le fichier, qui reste privé)
