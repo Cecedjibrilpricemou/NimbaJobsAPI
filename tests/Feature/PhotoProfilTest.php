@@ -99,7 +99,7 @@ class PhotoProfilTest extends TestCase
         $this->comme($awa)->post('/api/profile/photo', ['photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
 
         // Décochée par défaut
-        $this->comme($awa)->getJson('/api/cv')->assertJson(['photo_cv' => false, 'a_une_photo' => true, 'photo_possible' => true]);
+        $this->comme($awa)->getJson('/api/cv')->assertJson(['photo_cv' => false, 'a_une_photo' => true, 'photo_possible' => true, 'type_profil' => 'professionnel']);
         $sans = $this->comme($awa)->postJson('/api/cv/apercu', self::CV)->assertOk()->getContent();
         $this->assertStringNotContainsString('data:image/jpeg;base64', $sans);
 

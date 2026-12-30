@@ -40,6 +40,7 @@ class CvController extends Controller
             'photo_cv' => (bool) $profil->photo_cv,
             'a_une_photo' => $profil->a_une_photo,
             'photo_possible' => $profil->photoPossibleSurCv(),
+            'type_profil' => $profil->type_profil,
         ]);
     }
 
