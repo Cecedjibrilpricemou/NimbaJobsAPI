@@ -37,6 +37,9 @@ class CvController extends Controller
             'cv_genere_le' => $profil->cv_genere_le,
             'a_un_cv' => $profil->a_un_cv,
             'identite_complete' => (bool) ($profil->nom && $profil->prenom),
+            'photo_cv' => (bool) $profil->photo_cv,
+            'a_une_photo' => $profil->a_une_photo,
+            'photo_possible' => $profil->photoPossibleSurCv(),
         ]);
     }
 

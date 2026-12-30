@@ -27,10 +27,13 @@
   .petit { font-size: 8.8pt; margin-bottom: 2pt; }
   table.bas { width: 100%; border-collapse: collapse; }
   table.bas td { vertical-align: top; width: 50%; padding-right: 12pt; }
+  /* Photo (candidat « Professionnel » qui l'a choisie) : ronde, au-dessus du nom */
+  img.photo { width: 26mm; height: 26mm; border-radius: 13mm; border: .8pt solid #b8892b; margin-bottom: 6pt; }
 </style>
 </head>
 <body>
   <div class="entete">
+    @if($photo)<img class="photo" src="{{ $photo }}" alt="">@endif
     <h1>{{ $nom }}</h1>
     @if($titre)<div class="titre">{{ $titre }}</div>@endif
     <div class="contact">

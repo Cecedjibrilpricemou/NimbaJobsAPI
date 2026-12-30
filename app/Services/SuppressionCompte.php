@@ -26,7 +26,7 @@ class SuppressionCompte
             Candidature::where('user_id', $user->id)->orWhereIn('offre_id', $offreIds)->get()
         );
 
-        $fichiersProfil = array_filter((array) Profile::where('user_id', $user->id)->first(['cv', 'lettre'])?->only(['cv', 'lettre']));
+        $fichiersProfil = array_filter((array) Profile::where('user_id', $user->id)->first(['cv', 'lettre', 'photo'])?->only(['cv', 'lettre', 'photo']));
         if ($fichiersProfil) {
             Storage::disk('local')->delete(array_values($fichiersProfil));
         }

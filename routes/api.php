@@ -301,6 +301,10 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
         Route::get('profile/lettre', [ProfileController::class, 'telechargerLettre'])->name('profile.lettre.show');
         Route::post('profile/lettre', [ProfileController::class, 'envoyerLettre'])->name('profile.lettre.store');
         Route::delete('profile/lettre', [ProfileController::class, 'supprimerLettre'])->name('profile.lettre.destroy');
+        // Photo du profil (privée), mise sur le CV au choix d'un candidat « Professionnel »
+        Route::get('profile/photo', [ProfileController::class, 'lirePhoto'])->name('profile.photo.show');
+        Route::post('profile/photo', [ProfileController::class, 'envoyerPhoto'])->middleware('throttle:20,60')->name('profile.photo.store');
+        Route::delete('profile/photo', [ProfileController::class, 'supprimerPhoto'])->name('profile.photo.destroy');
 
         // Point 4 : générateur de CV (aperçu et PDF à partir du profil)
         Route::get('cv', [\App\Http\Controllers\CvController::class, 'show'])->name('cv.show');
