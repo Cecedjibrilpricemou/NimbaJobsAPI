@@ -55,7 +55,11 @@ class User extends Authenticatable implements JWTSubject
         'totp_secret_attente',
         'totp_dernier_pas',
         'codes_secours',
+        // Connexion Google : seul « relié ou non » est montré
+        'google_id',
     ];
+
+    protected $appends = ['google_relie'];
 
     /**
      * Get the attributes that should be cast.
@@ -73,7 +77,24 @@ class User extends Authenticatable implements JWTSubject
             'totp_secret_attente' => 'encrypted',
             'totp_active_le' => 'datetime',
             'codes_secours' => 'array',
+            'mot_de_passe_choisi' => 'boolean',
         ];
+    }
+
+    /** Un nouveau mot de passe (oubli, changement, admin) est un mot de passe choisi. */
+    protected static function booted(): void
+    {
+        static::updating(function (User $user) {
+            if ($user->isDirty('password') && !$user->isDirty('mot_de_passe_choisi')) {
+                $user->mot_de_passe_choisi = true;
+            }
+        });
+    }
+
+    /** Compte relié à Google (l'identifiant lui-même n'est jamais renvoyé). */
+    public function getGoogleRelieAttribute(): bool
+    {
+        return $this->google_id !== null;
     }
     /**
  * Relation avec le profil étudiant.

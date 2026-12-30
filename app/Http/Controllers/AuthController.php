@@ -23,6 +23,9 @@ use App\Support\Kyc;
 use App\Support\ProfilCandidat;
 use App\Support\Conditions;
 use Illuminate\Validation\Rule;
+use App\Services\ConnexionGoogle;
+use Illuminate\Support\Str;
+use Laravel\Socialite\Facades\Socialite;
 
 class AuthController extends Controller
 {
@@ -111,6 +114,11 @@ class AuthController extends Controller
     }
     public function registerEtudiant(Request $request)
     {
+        // Inscription avec Google : email (vérifié par Google) repris du code, pas de mot de passe à choisir
+        $google = $this->inscriptionGoogleDemandee($request, 'candidat');
+        if ($google instanceof \Illuminate\Http\JsonResponse) {
+            return $google;
+        }
         // 1. Validation des données de l'étudiant
         // Étudiant, jeune diplômé ou professionnel : chacun renseigne dès
         // l'inscription les informations propres à son profil.
@@ -158,6 +166,11 @@ class AuthController extends Controller
             // Valide la transaction si tout a réussi
             DB::commit();
 
+            if ($google) {
+                $this->terminerInscriptionGoogle($user, $google, (string) $request->input('google_inscription'));
+                return $this->reponseJeton($user->fresh())->setStatusCode(201);
+            }
+
             return response()->json([
                 'message' => 'Enregistrement effectué', 
                 'user' => $user->email 
@@ -190,42 +203,9 @@ class AuthController extends Controller
         // Trois portails distincts : chaque compte ne se connecte que depuis le sien
         //   candidat -> /connexion | pro -> /pro/connexion | admin -> /back-office/connexion
         $espace = in_array(request('espace'), ['candidat', 'pro', 'admin'], true) ? request('espace') : 'candidat';
-        $espaceDuCompte = self::ESPACE_PAR_ROLE[$user->role] ?? null;
-        if ($espaceDuCompte !== $espace) {
+        if ($refus = $this->refusAcces($user, $espace)) {
             Auth::logout();
-            // Admin (ou portail admin) : réponse neutre, on ne révèle rien du back-office
-            if ($user->role === 'admin' || $espace === 'admin' || !$espaceDuCompte) {
-                return response()->json(['error' => 'Email ou mot de passe incorrect'], 401);
-            }
-            $message = $espaceDuCompte === 'pro'
-                ? "Ce compte est un compte entreprise : connectez-vous depuis l'espace professionnel."
-                : "Ce compte est un compte candidat : connectez-vous depuis la page de connexion candidat.";
-            return response()->json(['error' => $message, 'espace_attendu' => $espaceDuCompte], 403);
-        }
-
-        // Lot 4.1 : membre retiré (ou invitation pas encore acceptée)
-        if ($user->role === 'entreprise' && !$user->getRelationValue('entreprise') && $user->membre && !$user->membreActif()) {
-            Auth::logout();
-            return response()->json(['error' => "Votre accès à l'espace de cette entreprise a été retiré.", 'acces_retire' => true], 403);
-        }
-
-        if ($user->role === 'entreprise' && !$user->entreprise) {
-            Auth::logout();
-            return response()->json(['error' => 'Compte entreprise incomplet. Contactez l\'administrateur.'], 403);
-        }
-
-        // Lot A3.2 : compte candidat bloqué par l'admin
-        if ($user->estBloque()) {
-            Auth::logout();
-            return response()->json(['error' => self::messageCompteBloque($user), 'compte_bloque' => true], 403);
-        }
-
-        // Une entreprise ne se connecte qu'APRÈS la validation de son dossier par l'admin.
-        // (Le mot de passe est vérifié avant : rien n'est révélé à un inconnu.)
-        // Seule exception : "brouillon" = email pas encore vérifié, le code sert à le vérifier.
-        if ($user->role === 'entreprise' && !in_array($user->entreprise->statut, ['valider', 'brouillon'], true)) {
-            Auth::logout();
-            return $this->refusEntrepriseNonValidee($user->entreprise);
+            return $refus;
         }
 
         // Double authentification : le mot de passe est bon, mais le jeton
@@ -331,28 +311,7 @@ class AuthController extends Controller
             return $this->apresVerificationEntreprise($user->entreprise);
         }
 
-        $token = Auth::login($user);
-        // Lot 5.1 : connexion notée dans l'historique de l'entreprise (propriétaire ou membre)
-        if ($user->role === 'entreprise') {
-            \App\Services\Historique::noter($user->entreprise, 'connexion', null, [], $user);
-        }
-
-        return response()->json([
-            'message' => 'Connexion réussie',
-            'access_token' => $token,
-            'token_type' => 'bearer',
-            'expires_in' => Auth::factory()->getTTL() * 60,
-            'role' => $user->role,
-            'email' => $user->email,
-            // Entreprise : "valider" donne accès à l'espace pro, sinon seulement à "Mon dossier"
-            'statut_entreprise' => $user->role === 'entreprise' ? $user->entreprise?->statut : null,
-            // Lot 4.1 : rôle et permissions dans l'entreprise (propriétaire ou membre)
-            'droits' => $user->role === 'entreprise' && $user->entreprise ? \App\Services\Membres::droits($user) : null,
-            // Nouvelle version des conditions (ou compte créé avant) : à accepter
-            'cgu_a_accepter' => $user->cgu_version !== Conditions::VERSION,
-            // Application configurée à l'instant : codes de secours, montrés une seule fois
-            'codes_secours' => $codesSecours,
-        ], 200);
+        return $this->reponseJeton($user, $codesSecours);
     }
 
     /**
@@ -471,6 +430,10 @@ class AuthController extends Controller
      */
     public function registerEntreprise(Request $request)
     {
+        $google = $this->inscriptionGoogleDemandee($request, 'pro');
+        if ($google instanceof \Illuminate\Http\JsonResponse) {
+            return $google;
+        }
         $forme = $request->input('forme_juridique');
         $sansRccmNif = in_array($forme, Kyc::SANS_RCCM_NIF, true);
         // Pièces obligatoires selon la forme juridique et le rôle du responsable
@@ -577,6 +540,12 @@ class AuthController extends Controller
             return response()->json(['message' => "Erreur lors de l'enregistrement. Veuillez réessayer."], 500);
         }
 
+        // Inscription avec Google : l'email est déjà vérifié, le dossier part à l'admin
+        if ($google) {
+            $this->terminerInscriptionGoogle($user, $google, (string) $request->input('google_inscription'));
+            return $this->apresVerificationEntreprise($entreprise->fresh())->setStatusCode(201);
+        }
+
         // Vérification de l'email : même code à 6 chiffres que la connexion
         try {
             $challenge = $this->otp->demarrer($user);
@@ -631,6 +600,215 @@ class AuthController extends Controller
             'error' => "Votre compte est en cours de vérification. Vous recevrez un email dès qu'il sera validé (sous 48 h).",
             'statut_entreprise' => $e->statut,
         ], 403);
+    }
+
+    /* ------------------------------------------------------------------
+     | Connexion et inscription avec Google (candidats et entreprises)
+     * ------------------------------------------------------------------ */
+
+    /** Départ vers Google depuis la page de connexion ou d'inscription. */
+    public function redirectionGoogle(Request $request, ConnexionGoogle $google)
+    {
+        $espace = $request->query('espace');
+        if (!in_array($espace, ConnexionGoogle::ESPACES, true)) {
+            return response()->json(['error' => "La connexion Google n'est pas proposée ici."], 422);
+        }
+        $offre = filter_var($request->query('offre'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+        [$etat, $nonce] = $google->etat($espace, $offre);
+        $url = Socialite::driver('google')->stateless()
+            ->with(['state' => $etat, 'prompt' => 'select_account'])
+            ->redirect()->getTargetUrl();
+
+        return redirect()->away($url)->withCookie(cookie(
+            ConnexionGoogle::TEMOIN, $nonce, 10, '/api/auth/google', null,
+            $request->isSecure() || app()->isProduction(), true, false, 'Lax'
+        ));
+    }
+
+    /** Retour de Google : la page reçoit un code à usage unique (connexion) ou d'inscription. */
+    public function retourGoogle(Request $request, ConnexionGoogle $google)
+    {
+        $etat = $google->lireEtat($request->query('state'), $request->cookie(ConnexionGoogle::TEMOIN));
+        $espace = $etat['espace'] ?? 'candidat';
+        $base = config('app.front_url') . ($espace === 'pro' ? '/pro' : '');
+        $aller = fn (string $chemin) => redirect()->away($base . $chemin)->withoutCookie(ConnexionGoogle::TEMOIN, '/api/auth/google');
+
+        if (!$etat) {
+            return $aller('/connexion?google_erreur=echec');
+        }
+        if ($request->filled('error')) {
+            return $aller('/connexion?google_erreur=annule');
+        }
+        try {
+            $compte = Socialite::driver('google')->stateless()->user();
+        } catch (\Throwable $e) {
+            report($e);
+            return $aller('/connexion?google_erreur=echec');
+        }
+        if (!$compte->getEmail() || !ConnexionGoogle::emailVerifie($compte)) {
+            return $aller('/connexion?google_erreur=email_non_verifie');
+        }
+        try {
+            $user = $google->compte($compte);
+        } catch (\DomainException) {
+            return $aller('/connexion?google_erreur=admin');
+        }
+
+        return $user
+            ? $aller('/connexion?google=' . $google->codeConnexion($user))
+            // Pages d'inscription du front : /InscriptionEtudiant (candidats), /pro/inscription (entreprises)
+            : redirect()->away(config('app.front_url') . ($espace === 'pro' ? '/pro/inscription' : '/InscriptionEtudiant')
+                . '?google_inscription=' . $google->codeInscription($compte, $espace, $etat['offre']))
+                ->withoutCookie(ConnexionGoogle::TEMOIN, '/api/auth/google');
+    }
+
+    /** La page échange le code contre le jeton, avec les mêmes contrôles que le mot de passe. */
+    public function connexionGoogle(Request $request, ConnexionGoogle $google)
+    {
+        $request->validate([
+            'code' => 'required|string|max:100',
+            'espace' => ['required', Rule::in(ConnexionGoogle::ESPACES)],
+        ]);
+        $user = $google->prendreConnexion((string) $request->input('code'));
+        if (!$user) {
+            return response()->json(['error' => 'Cette connexion Google a expiré. Recommencez.', 'recommencer' => true], 410);
+        }
+        if ($user->role === 'admin' || $this->application->concerne($user)) {
+            return response()->json(['error' => "Ce compte se connecte avec son mot de passe et son application d'authentification."], 403);
+        }
+        if ($refus = $this->refusAcces($user, (string) $request->input('espace'))) {
+            return $refus;
+        }
+        // Google a vérifié l'adresse : même effet que le code reçu par email
+        if (!$user->email_verified_at) {
+            $user->forceFill(['email_verified_at' => now()])->save();
+        }
+        if ($user->role === 'entreprise' && $user->entreprise && $user->entreprise->statut !== 'valider') {
+            return $this->apresVerificationEntreprise($user->entreprise);
+        }
+
+        return $this->reponseJeton($user);
+    }
+
+    /** Ce que Google a donné, pour pré-remplir le formulaire d'inscription. */
+    public function inscriptionGoogle(string $code, ConnexionGoogle $google)
+    {
+        $d = $google->inscription($code);
+        if (!$d) {
+            return response()->json(['error' => 'Cette inscription avec Google a expiré. Recommencez.', 'recommencer' => true], 410);
+        }
+        return response()->json(collect($d)->only(['email', 'prenom', 'nom', 'espace', 'offre']));
+    }
+
+    /** Mon profil : détacher Google (seulement si le titulaire a choisi un mot de passe). */
+    public function detacherGoogle(Request $request)
+    {
+        $user = $request->user();
+        if (!$user->mot_de_passe_choisi) {
+            return response()->json(['message' => "Choisissez d'abord un mot de passe : sans lui, vous ne pourriez plus vous connecter."], 422);
+        }
+        $user->forceFill(['google_id' => null])->save();
+        return response()->json(['message' => 'Votre compte Google est détaché. Connectez-vous désormais avec votre email et votre mot de passe.']);
+    }
+
+    /**
+     * Inscription demandée avec un code Google : null sans Google, réponse 410 si le code
+     * n'est plus valable, sinon ce que Google a donné (email repris, mot de passe aléatoire).
+     */
+    private function inscriptionGoogleDemandee(Request $request, string $espace): array|\Illuminate\Http\JsonResponse|null
+    {
+        if (!$request->filled('google_inscription')) {
+            return null;
+        }
+        $d = app(ConnexionGoogle::class)->inscription((string) $request->input('google_inscription'));
+        if (!$d || $d['espace'] !== $espace) {
+            return response()->json(['error' => 'Cette inscription avec Google a expiré. Recommencez.', 'recommencer' => true], 410);
+        }
+        $request->merge([
+            'email' => $d['email'],
+            'password' => Str::random(40),
+            ...($d['offre'] && !$request->filled('offre_origine') ? ['offre_origine' => $d['offre']] : []),
+        ]);
+        return $d;
+    }
+
+    private function terminerInscriptionGoogle(User $user, array $google, string $code): void
+    {
+        $service = app(ConnexionGoogle::class);
+        $service->relierNouveauCompte($user, $google);
+        $service->oublierInscription($code);
+    }
+
+    /** Jeton de connexion et ce que la page doit savoir du compte (code saisi ou Google). */
+    private function reponseJeton(User $user, ?array $codesSecours = null): \Illuminate\Http\JsonResponse
+    {
+        $token = Auth::login($user);
+        // Lot 5.1 : connexion notée dans l'historique de l'entreprise (propriétaire ou membre)
+        if ($user->role === 'entreprise') {
+            \App\Services\Historique::noter($user->entreprise, 'connexion', null, [], $user);
+        }
+
+        return response()->json([
+            'message' => 'Connexion réussie',
+            'access_token' => $token,
+            'token_type' => 'bearer',
+            'expires_in' => Auth::factory()->getTTL() * 60,
+            'role' => $user->role,
+            'email' => $user->email,
+            // Entreprise : "valider" donne accès à l'espace pro, sinon seulement à "Mon dossier"
+            'statut_entreprise' => $user->role === 'entreprise' ? $user->entreprise?->statut : null,
+            // Lot 4.1 : rôle et permissions dans l'entreprise (propriétaire ou membre)
+            'droits' => $user->role === 'entreprise' && $user->entreprise ? \App\Services\Membres::droits($user) : null,
+            // Nouvelle version des conditions (ou compte créé avant) : à accepter
+            'cgu_a_accepter' => $user->cgu_version !== Conditions::VERSION,
+            // Application configurée à l'instant : codes de secours, montrés une seule fois
+            'codes_secours' => $codesSecours,
+        ], 200);
+    }
+
+    /**
+     * Ce qui empêche ce compte de se connecter depuis cet espace (mot de passe ou Google) ;
+     * null s'il peut continuer. Une entreprise « brouillon » continue : le code (ou Google)
+     * vérifie son email.
+     */
+    private function refusAcces(User $user, string $espace): ?\Illuminate\Http\JsonResponse
+    {
+        // Trois portails distincts : chaque compte ne se connecte que depuis le sien
+        //   candidat -> /connexion | pro -> /pro/connexion | admin -> /back-office/connexion
+        $espaceDuCompte = self::ESPACE_PAR_ROLE[$user->role] ?? null;
+        if ($espaceDuCompte !== $espace) {
+            // Admin (ou portail admin) : réponse neutre, on ne révèle rien du back-office
+            if ($user->role === 'admin' || $espace === 'admin' || !$espaceDuCompte) {
+                return response()->json(['error' => 'Email ou mot de passe incorrect'], 401);
+            }
+            $message = $espaceDuCompte === 'pro'
+                ? "Ce compte est un compte entreprise : connectez-vous depuis l'espace professionnel."
+                : "Ce compte est un compte candidat : connectez-vous depuis la page de connexion candidat.";
+            return response()->json(['error' => $message, 'espace_attendu' => $espaceDuCompte], 403);
+        }
+
+        // Lot 4.1 : membre retiré (ou invitation pas encore acceptée)
+        if ($user->role === 'entreprise' && !$user->getRelationValue('entreprise') && $user->membre && !$user->membreActif()) {
+            return response()->json(['error' => "Votre accès à l'espace de cette entreprise a été retiré.", 'acces_retire' => true], 403);
+        }
+
+        if ($user->role === 'entreprise' && !$user->entreprise) {
+            return response()->json(['error' => 'Compte entreprise incomplet. Contactez l\'administrateur.'], 403);
+        }
+
+        // Lot A3.2 : compte candidat bloqué par l'admin
+        if ($user->estBloque()) {
+            return response()->json(['error' => self::messageCompteBloque($user), 'compte_bloque' => true], 403);
+        }
+
+        // Une entreprise ne se connecte qu'APRÈS la validation de son dossier par l'admin.
+        // (Le mot de passe est vérifié avant : rien n'est révélé à un inconnu.)
+        // Seule exception : "brouillon" = email pas encore vérifié, le code sert à le vérifier.
+        if ($user->role === 'entreprise' && !in_array($user->entreprise->statut, ['valider', 'brouillon'], true)) {
+            return $this->refusEntrepriseNonValidee($user->entreprise);
+        }
+
+        return null;
     }
 
     /** Code saisi par une entreprise non validée : son email est vérifié, son dossier part à l'admin. */

@@ -97,6 +97,14 @@ Route::middleware('throttle:otp')->group(function () {
     Route::post('login/application/configurer', [AuthController::class, 'configurerApplication'])->name('auth.application.configurer');
 });
 
+// Connexion et inscription avec Google (candidats et entreprises, jamais le back-office)
+Route::middleware('throttle:otp')->group(function () {
+    Route::get('auth/google/redirection', [AuthController::class, 'redirectionGoogle'])->name('auth.google.redirection');
+    Route::get('auth/google/retour', [AuthController::class, 'retourGoogle'])->name('auth.google.retour');
+    Route::post('auth/google/connexion', [AuthController::class, 'connexionGoogle'])->name('auth.google.connexion');
+    Route::get('auth/google/inscription/{code}', [AuthController::class, 'inscriptionGoogle'])->name('auth.google.inscription');
+});
+
 // Offres affichées sur la page d'accueil (consultation libre)
 // Alertes d'offres : désinscription par le lien de l'email (signé, sans connexion)
 Route::post('alertes/desinscription/{user}', [\App\Http\Controllers\RecommandationController::class, 'desinscrire'])
@@ -165,6 +173,7 @@ Route::middleware(['auth:api', 'compte.actif', 'droits.membre', 'historique'])->
     Route::post('compte/conditions', [\App\Http\Controllers\CompteController::class, 'accepterConditions'])->name('compte.conditions');
     Route::get('compte/export', [\App\Http\Controllers\CompteController::class, 'exporter'])->middleware('throttle:compte')->name('compte.export');
     Route::delete('compte', [\App\Http\Controllers\CompteController::class, 'supprimer'])->middleware('throttle:compte')->name('compte.supprimer');
+    Route::delete('compte/google', [AuthController::class, 'detacherGoogle'])->middleware('throttle:compte')->name('compte.google.detacher');
     Route::post('utilisateur/changer-mot-de-passe', [UserController::class, 'changerMotDePasse'])->name('user.password');
 
     // Point 5 : dossiers de stage (stagiaire et entreprise ; le contrôleur vérifie à qui appartient le dossier)
