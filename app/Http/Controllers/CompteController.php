@@ -129,12 +129,19 @@ class CompteController extends Controller
     public function supprimer(Request $request)
     {
         $user = $request->user();
-        $request->validate(['password' => 'required|string'], ['password.required' => 'Saisissez votre mot de passe pour confirmer.']);
-
         if ($user->role === 'admin') {
             return response()->json(['message' => "Un compte administrateur ne peut pas être supprimé depuis cet écran."], 422);
         }
-        if (!Hash::check($request->input('password'), $user->password)) {
+        // Compte créé avec Google, sans mot de passe choisi : on confirme en recopiant son email
+        if (!$user->mot_de_passe_choisi) {
+            $request->validate(['confirmation' => 'required|string'], ['confirmation.required' => 'Recopiez votre adresse email pour confirmer.']);
+            if (mb_strtolower(trim($request->input('confirmation'))) !== mb_strtolower($user->email)) {
+                return response()->json(['message' => "L'adresse recopiée ne correspond pas.", 'errors' => ['confirmation' => ["L'adresse recopiée ne correspond pas."]]], 422);
+            }
+        } else {
+            $request->validate(['password' => 'required|string'], ['password.required' => 'Saisissez votre mot de passe pour confirmer.']);
+        }
+        if ($user->mot_de_passe_choisi && !Hash::check($request->input('password'), $user->password)) {
             return response()->json(['message' => 'Mot de passe incorrect.', 'errors' => ['password' => ['Mot de passe incorrect.']]], 422);
         }
 
