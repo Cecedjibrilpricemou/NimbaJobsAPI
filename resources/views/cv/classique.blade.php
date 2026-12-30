@@ -26,10 +26,16 @@
   .petit { font-size: 9pt; margin-bottom: 2pt; }
   table.bas { width: 100%; border-collapse: collapse; }
   table.bas td { vertical-align: top; width: 50%; padding-right: 12pt; }
+  /* Photo (candidat « Professionnel » qui l'a choisie) : en haut à droite */
+  table.entete-photo { width: 100%; border-collapse: collapse; }
+  table.entete-photo td { vertical-align: top; padding: 0; }
+  td.case-photo { width: 27mm; text-align: right; }
+  img.photo { width: 25mm; height: 25mm; border: .8pt solid #cfdde2; }
 </style>
 </head>
 <body>
   <div class="entete">
+    <table class="entete-photo"><tr><td>
     <h1>{{ $nom }}</h1>
     @if($titre)<div class="titre">{{ $titre }}</div>@endif
     <div class="contact">
@@ -37,6 +43,9 @@
       @if($telephone)<span>{{ $telephone }}</span>@endif
       @if($lieu)<span>{{ $lieu }}</span>@endif
     </div>
+    </td>
+    @if($photo)<td class="case-photo"><img class="photo" src="{{ $photo }}" alt=""></td>@endif
+    </tr></table>
   </div>
 
   @include('cv._sections')

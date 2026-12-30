@@ -29,12 +29,15 @@
   .etiquette { display: inline-block; background: #0f4a5c; color: #e8f3f6; border-radius: 3pt; padding: 1pt 5pt; margin: 0 2pt 3pt 0; font-size: 8.2pt; }
   .petit { font-size: 8.6pt; margin-bottom: 3pt; }
   .lien { word-wrap: break-word; }
+  /* Photo (candidat « Professionnel » qui l'a choisie) : en haut de la colonne */
+  img.photo { width: 32mm; height: 32mm; border: 2pt solid #81d86f; margin-bottom: 9pt; }
 </style>
 </head>
 <body>
   <div class="fond"></div>
   <table class="page"><tr>
     <td class="colonne">
+      @if($photo)<img class="photo" src="{{ $photo }}" alt="">@endif
       <h1>{{ $nom }}</h1>
       @if($titre)<div class="titre">{{ $titre }}</div>@endif
       <div class="contact">

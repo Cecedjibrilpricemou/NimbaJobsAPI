@@ -267,6 +267,57 @@ class ProfileController extends Controller
         return response()->json(['message' => 'CV retiré de votre profil.'], 200);
     }
 
+    /* ---------------- Photo du profil (privée ; sur le CV au choix d'un « Professionnel ») ---------------- */
+
+    /**
+     * Enregistre (ou remplace) la photo : JPEG carré de 200 à 2000 px, 2 Mo max.
+     * La page l'allège et la recadre avant l'envoi (ce qui retire aussi les métadonnées).
+     */
+    public function envoyerPhoto(Request $request)
+    {
+        $request->validate(
+            ['photo' => 'required|file|mimes:jpg,jpeg|mimetypes:image/jpeg|max:2048|dimensions:min_width=200,max_width=2000,ratio=1'],
+            ['photo.required' => 'Choisissez une photo.', 'photo.file' => 'Choisissez une photo.',
+             'photo.mimes' => 'La photo doit être une image JPG.', 'photo.mimetypes' => 'La photo doit être une image JPG.',
+             'photo.max' => 'La photo ne doit pas dépasser 2 Mo.',
+             'photo.dimensions' => 'La photo doit être carrée et mesurer au moins 200 × 200 pixels.']
+        );
+
+        $profile = Profile::firstOrCreate(['user_id' => Auth::id()]);
+        $ancien = $profile->photo;
+        $profile->update(['photo' => \App\Support\Fichiers::enregistrer($request->file('photo'), 'photos-profils', self::DISQUE_CV)]);
+        if ($ancien) {
+            Storage::disk(self::DISQUE_CV)->delete($ancien);
+        }
+
+        return response()->json(['message' => 'Photo enregistrée dans votre profil.', 'profile' => $profile->fresh()], 200);
+    }
+
+    /** Sa propre photo (jamais d'adresse publique). */
+    public function lirePhoto()
+    {
+        $profile = Profile::where('user_id', Auth::id())->first();
+        if (!$profile?->photo || !Storage::disk(self::DISQUE_CV)->exists($profile->photo)) {
+            return response()->json(['message' => 'Aucune photo enregistrée.'], 404);
+        }
+
+        return Storage::disk(self::DISQUE_CV)->response($profile->photo, 'photo.jpg', [
+            'Content-Type' => 'image/jpeg', 'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    /** Retire la photo du profil (et donc du CV). */
+    public function supprimerPhoto()
+    {
+        $profile = Profile::where('user_id', Auth::id())->first();
+        if ($profile?->photo) {
+            Storage::disk(self::DISQUE_CV)->delete($profile->photo);
+            $profile->update(['photo' => null, 'photo_cv' => false]);
+        }
+
+        return response()->json(['message' => 'Photo retirée de votre profil.'], 200);
+    }
+
     /* ---------------- Lettre de motivation type enregistrée dans le profil ---------------- */
 
     /** Enregistre (ou remplace) la lettre type : PDF, 2 Mo max. */

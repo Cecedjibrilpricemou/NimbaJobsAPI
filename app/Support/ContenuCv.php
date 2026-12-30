@@ -7,8 +7,9 @@ use App\Models\User;
 
 /**
  * Point 4 — règles des sections du CV et données passées aux modèles.
- * Ni photo, ni genre, ni date de naissance : un CV sans critère de
- * discrimination, comme les profils montrés aux recruteurs.
+ * Ni genre, ni date de naissance : un CV sans critère de discrimination,
+ * comme les profils montrés aux recruteurs. La photo n'y figure que si un
+ * candidat « Professionnel » l'a choisi (case décochée par défaut).
  */
 class ContenuCv
 {
@@ -47,6 +48,7 @@ class ContenuCv
             'liens.portfolio' => self::LIEN,
 
             'cv_modele' => 'required|in:' . implode(',', self::MODELES),
+            'photo_cv' => 'sometimes|boolean',
         ];
     }
 
@@ -88,6 +90,8 @@ class ContenuCv
             'langues' => $garder($valide['langues'] ?? [], ['langue', 'niveau']),
             'liens' => array_filter(array_intersect_key($valide['liens'] ?? [], array_flip(['linkedin', 'github', 'portfolio']))),
             'cv_modele' => $valide['cv_modele'],
+            // Absente de la requête : le choix enregistré ne change pas
+            ...(array_key_exists('photo_cv', $valide) ? ['photo_cv' => (bool) $valide['photo_cv']] : []),
         ];
     }
 
@@ -116,7 +120,12 @@ class ContenuCv
             default => trim(($profil->filiere ?? '') . ($profil->niveau_etude ? ' · ' . $profil->niveau_etude : '')),
         };
 
+        // Photo : « Professionnel » seulement, et seulement si le candidat l'a cochée
+        $photoCv = (bool) ($sections['photo_cv'] ?? $profil->photo_cv);
+        unset($sections['photo_cv']);
+
         return [
+            'photo' => $photoCv && $profil->photoPossibleSurCv() ? $profil->photoEnDataUri() : null,
             'nom' => trim(($profil->prenom ?? '') . ' ' . mb_strtoupper($profil->nom ?? '')),
             'titre' => $titre ?: null,
             'email' => $user->email,
