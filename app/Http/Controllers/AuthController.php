@@ -656,7 +656,10 @@ class AuthController extends Controller
 
         return $user
             ? $aller('/connexion?google=' . $google->codeConnexion($user))
-            : $aller('/inscription?google_inscription=' . $google->codeInscription($compte, $espace, $etat['offre']));
+            // Pages d'inscription du front : /InscriptionEtudiant (candidats), /pro/inscription (entreprises)
+            : redirect()->away(config('app.front_url') . ($espace === 'pro' ? '/pro/inscription' : '/InscriptionEtudiant')
+                . '?google_inscription=' . $google->codeInscription($compte, $espace, $etat['offre']))
+                ->withoutCookie(ConnexionGoogle::TEMOIN, '/api/auth/google');
     }
 
     /** La page échange le code contre le jeton, avec les mêmes contrôles que le mot de passe. */

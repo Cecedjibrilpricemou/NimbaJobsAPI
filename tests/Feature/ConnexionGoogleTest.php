@@ -200,7 +200,7 @@ class ConnexionGoogleTest extends TestCase
     {
         $this->google('nouvelle@exemple.com', true, 'g-999');
         $url = $this->retour();
-        $this->assertStringStartsWith(self::FRONT . '/inscription', $url);
+        $this->assertStringStartsWith(self::FRONT . '/InscriptionEtudiant?google_inscription=', $url);
         $code = $this->param($url, 'google_inscription');
         $this->assertSame(0, User::count());
 
