@@ -234,14 +234,16 @@ public function refuserentreprise(Request $request, $id)
 // modification de mot de passe
 public function changerMotDePasse(Request $request)
 {
+    $user = Auth::user();
+    // Compte créé avec Google : pas d'ancien mot de passe à connaître pour en choisir un
+    $premier = !$user->mot_de_passe_choisi;
+
     $request->validate([
-        'ancien_mot_de_passe' => 'required',
+        'ancien_mot_de_passe' => $premier ? 'nullable' : 'required',
         'nouveau_mot_de_passe' => 'required|min:8',
     ]);
 
-    $user = Auth::user();
-
-    if (!Hash::check($request->ancien_mot_de_passe, $user->password)) {
+    if (!$premier && !Hash::check($request->ancien_mot_de_passe, $user->password)) {
         return response()->json(['message' => 'Ancien mot de passe incorrect.'], 422);
     }
 
